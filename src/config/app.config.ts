@@ -12,6 +12,7 @@ export interface DatabaseConfig {
   password: string;
   name: string;
   ssl: boolean;
+  url: string;
 }
 
 export const appConfig = registerAs('app', (): AppConfig => ({
@@ -26,4 +27,5 @@ export const databaseConfig = registerAs('database', (): DatabaseConfig => ({
   password: process.env.DATABASE_PASSWORD ?? '',
   name: process.env.DATABASE_NAME ?? 'grihabandhu',
   ssl: process.env.DATABASE_SSL === 'true',
+  url: process.env.DATABASE_URL ?? '',
 }));
