@@ -1,0 +1,29 @@
+import { registerAs } from '@nestjs/config';
+
+export interface AppConfig {
+  nodeEnv: string;
+  port: number;
+}
+
+export interface DatabaseConfig {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  name: string;
+  ssl: boolean;
+}
+
+export const appConfig = registerAs('app', (): AppConfig => ({
+  nodeEnv: process.env.NODE_ENV ?? 'development',
+  port: parseInt(process.env.PORT ?? '3000', 10),
+}));
+
+export const databaseConfig = registerAs('database', (): DatabaseConfig => ({
+  host: process.env.DATABASE_HOST ?? 'localhost',
+  port: parseInt(process.env.DATABASE_PORT ?? '5432', 10),
+  username: process.env.DATABASE_USER ?? 'postgres',
+  password: process.env.DATABASE_PASSWORD ?? '',
+  name: process.env.DATABASE_NAME ?? 'grihabandhu',
+  ssl: process.env.DATABASE_SSL === 'true',
+}));
