@@ -12,4 +12,7 @@ export const validationSchema = Joi.object({
   DATABASE_PASSWORD: Joi.string().allow('').required(),
   DATABASE_NAME: Joi.string().default('grihabandhu'),
   DATABASE_SSL: Joi.boolean().default(false),
+  DATABASE_URL: Joi.string()
+    .uri({ scheme: ['postgresql', 'postgres'] })
+    .required(),
 });
