@@ -18,6 +18,9 @@ export interface DatabaseConfig {
 export interface WorkosConfig {
   apiKey: string;
   clientId: string;
+  webhookSecret: string;
+  redirectUri: string;
+  cookiePassword: string;
 }
 
 export const appConfig = registerAs('app', (): AppConfig => ({
@@ -38,4 +41,7 @@ export const databaseConfig = registerAs('database', (): DatabaseConfig => ({
 export const workosConfig = registerAs('workos', (): WorkosConfig => ({
   apiKey: process.env.WORKOS_API_KEY ?? '',
   clientId: process.env.WORKOS_CLIENT_ID ?? '',
+  webhookSecret: process.env.WORKOS_WEBHOOK_SECRET ?? '',
+  redirectUri: process.env.WORKOS_REDIRECT_URI ?? '',
+  cookiePassword: process.env.WORKOS_COOKIE_PASSWORD ?? '',
 }));

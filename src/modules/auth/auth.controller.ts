@@ -1,7 +1,7 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post, Redirect } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Public } from './decorators/public.decorator';
 import { AuthService } from './auth.service';
-import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 
 @ApiTags('auth')
@@ -9,10 +9,12 @@ import { RegisterDto } from './dto/register.dto';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  @Post('login')
-  @ApiOperation({ summary: 'Log in with email and password' })
-  login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  @Public()
+  @Get('login')
+  @Redirect()
+  @ApiOperation({ summary: 'Redirect to the WorkOS-hosted login page' })
+  login() {
+    return { url: this.authService.getAuthorizationUrl() };
   }
 
   @Post('register')

@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { User } from '../../generated/prisma/client';
+import { users } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -12,8 +12,8 @@ import { UpdateUserDto } from './dto/update-user.dto';
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(createUserDto: CreateUserDto): Promise<User> {
-    const existing = await this.prisma.user.findUnique({
+  async create(createUserDto: CreateUserDto): Promise<users> {
+    const existing = await this.prisma.users.findUnique({
       where: { email: createUserDto.email },
     });
     if (existing) {
@@ -21,28 +21,44 @@ export class UsersService {
         `User with email ${createUserDto.email} already exists`,
       );
     }
-    return this.prisma.user.create({ data: createUserDto });
+    return this.prisma.users.create({ data: createUserDto });
   }
 
-  findAll(): Promise<User[]> {
-    return this.prisma.user.findMany();
+  findAll(): Promise<users[]> {
+    return this.prisma.users.findMany();
   }
 
-  async findOne(id: string): Promise<User> {
-    const user = await this.prisma.user.findUnique({ where: { id } });
+  async findOne(id: string): Promise<users> {
+    const user = await this.prisma.users.findUnique({ where: { id } });
     if (!user) {
       throw new NotFoundException(`User with id ${id} not found`);
     }
     return user;
   }
 
-  async update(id: string, updateUserDto: UpdateUserDto): Promise<User> {
+  async update(id: string, updateUserDto: UpdateUserDto): Promise<users> {
     await this.findOne(id);
-    return this.prisma.user.update({ where: { id }, data: updateUserDto });
+    return this.prisma.users.update({ where: { id }, data: updateUserDto });
   }
 
-  async remove(id: string): Promise<User> {
+  async remove(id: string): Promise<users> {
     await this.findOne(id);
-    return this.prisma.user.delete({ where: { id } });
+    return this.prisma.users.delete({ where: { id } });
+  }
+
+  upsertFromWorkos(data: {
+    id: string;
+    email: string;
+    name: string | null;
+  }): Promise<users> {
+    return this.prisma.users.upsert({
+      where: { id: data.id },
+      update: { email: data.email, name: data.name },
+      create: { id: data.id, email: data.email, name: data.name },
+    });
+  }
+
+  async removeByIdIfExists(id: string): Promise<void> {
+    await this.prisma.users.deleteMany({ where: { id } });
   }
 }

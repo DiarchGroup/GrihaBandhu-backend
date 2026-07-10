@@ -7,6 +7,7 @@ import morgan from 'morgan';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
+    rawBody: true,
     logger: new ConsoleLogger({
       prefix: 'GRIHABANDHU',
     }),
