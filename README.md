@@ -1,13 +1,13 @@
 # Grihabandhu Backend
 
-Backend API for **Grihabandhu**, built with [NestJS](https://nestjs.com) 11, [Prisma](https://www.prisma.io) 6, and PostgreSQL.
+Backend API for **Grihabandhu**, built with [NestJS](https://nestjs.com) 11, [Prisma](https://www.prisma.io) 7, and PostgreSQL.
 
 > 📖 **New to this repo? Read [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) first.** It covers the architecture, contribution workflow, coding principles, and the list of things you must not do.
 
 ## Tech Stack
 
 - **NestJS 11** (Express adapter) + TypeScript
-- **PostgreSQL** via **Prisma 6** (pinned to v6 — do not upgrade casually)
+- **PostgreSQL** via **Prisma 7** (`@prisma/adapter-pg` driver adapter; client generated to `src/generated/prisma`, CLI configured in `prisma.config.ts`)
 - **@nestjs/config** with Joi env validation (fail-fast at boot)
 - **Swagger / OpenAPI** at `/api/docs`
 - **morgan** HTTP access logs
@@ -41,6 +41,7 @@ The API is now at `http://localhost:3000` and the Swagger UI at `http://localhos
 ## Project Structure (short version)
 
 ```
+prisma.config.ts      # Prisma CLI config: schema path, datasource URL, seed command
 prisma/               # schema.prisma, migrations/, seed.ts
 src/
 ├── main.ts           # bootstrap: logger, morgan, Swagger, listen

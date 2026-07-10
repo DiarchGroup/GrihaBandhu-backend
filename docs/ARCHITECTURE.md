@@ -12,7 +12,7 @@ This document explains how the codebase is structured, the principles behind tha
 | Framework | NestJS 11 (Express adapter) | |
 | Language | TypeScript 5 | Strict typing expected |
 | Database | PostgreSQL | |
-| ORM | Prisma **6** | Pinned to v6 — see [§9 Things NOT to do](#9-things-not-to-do) |
+| ORM | Prisma **7** | `@prisma/adapter-pg` driver adapter; CLI configured via `prisma.config.ts` |
 | Config | `@nestjs/config` + Joi | Env validated at boot |
 | API Docs | `@nestjs/swagger` (OpenAPI) | Served at `/api/docs` |
 | HTTP logging | morgan (`dev` format) | |
@@ -26,6 +26,7 @@ This document explains how the codebase is structured, the principles behind tha
 
 ```
 .
+├── prisma.config.ts               # Prisma CLI config: schema path, datasource URL, seed command
 ├── prisma/                        # Database layer (outside src, not compiled into dist)
 │   ├── schema.prisma              # Single source of truth for the data model
 │   ├── migrations/                # Generated migration history — never edit by hand
@@ -34,6 +35,7 @@ This document explains how the codebase is structured, the principles behind tha
 ├── src/
 │   ├── main.ts                    # Bootstrap only: logger, morgan, Swagger, listen
 │   ├── app.module.ts              # Root module: composes feature modules, nothing else
+│   ├── generated/prisma/          # Generated Prisma client — gitignored, run `pnpm prisma:generate`
 │   │
 │   ├── config/                    # Everything about configuration lives here
 │   │   ├── config.module.ts       # Dedicated ConfigModule wrapping @nestjs/config
@@ -247,10 +249,11 @@ Copy the shape of `src/modules/users/`:
 
 ## 9. Things NOT To Do
 
-- ❌ **Do not read `process.env` anywhere except `src/config/app.config.ts`.** Inject `ConfigService` instead. (The only exceptions: `schema.prisma`'s `env()` and `prisma/seed.ts`, which run outside Nest.)
+- ❌ **Do not read `process.env` anywhere except `src/config/app.config.ts`.** Inject `ConfigService` instead. (The only exceptions: `prisma.config.ts` and `prisma/seed.ts`, which run outside Nest.)
 - ❌ **Do not call `PrismaService` from controllers.** Data access belongs in services.
 - ❌ **Do not add a repository layer.** We evaluated it and removed it — services use Prisma directly. Don't reintroduce it piecemeal.
-- ❌ **Do not upgrade Prisma to v7** without a planned migration. v7 requires driver adapters and breaks the `extends PrismaClient` pattern this codebase uses. Both `prisma` and `@prisma/client` are pinned to v6.
+- ❌ **Do not import `@prisma/client` directly.** The client is generated to `src/generated/prisma` — import `PrismaClient` and model types from `../../generated/prisma/client` (adjust the relative path). Do not commit or hand-edit anything under `src/generated/`.
+- ❌ **Do not put the datasource `url` back in `schema.prisma`.** In Prisma 7 the database URL lives in `prisma.config.ts` (CLI) and the `PrismaPg` adapter in `prisma.service.ts` (runtime).
 - ❌ **Do not move `@prisma/client` to `devDependencies`.** It is a runtime dependency; production installs would crash. (The `prisma` CLI *is* a devDependency — that's correct.)
 - ❌ **Do not commit `.env`** or any file containing real credentials. If a secret leaks into git history, rotate it — deleting the commit is not enough.
 - ❌ **Do not edit or delete existing migration files.** Create a new migration to change the schema.
