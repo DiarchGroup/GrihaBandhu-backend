@@ -1,18 +1,317 @@
 generator client {
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
   provider = "postgresql"
 }
 
-model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+model boq_lines {
+  id            String     @id
+  project_id    String
+  material_id   String?
+  label         String
+  category      String
+  quantity      Float
+  unit_rate_inr Int
+  unit          String
+  sort_order    Int        @default(0)
+  materials     materials? @relation(fields: [material_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  projects      projects   @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
 
-  @@map("users")
+model contact_messages {
+  id         String  @id
+  name       String
+  phone      String
+  email      String?
+  city       String?
+  help_type  String
+  message    String?
+  created_at String
+}
+
+model design_documents {
+  id          String   @id
+  project_id  String
+  title       String
+  status      String
+  description String
+  file_type   String
+  version     String
+  file_url    String
+  sort_order  Int
+  projects    projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model design_revisions {
+  id           String   @id
+  project_id   String
+  drawing_type String
+  details      String
+  status       String
+  created_at   String
+  projects     projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model franchise_applications {
+  id         String  @id
+  name       String
+  phone      String
+  city       String?
+  created_at String
+}
+
+model materials {
+  id          String      @id
+  name        String
+  category    String
+  unit        String
+  rate_inr    Int
+  selected    Int         @default(0)
+  description String      @default("")
+  boq_lines   boq_lines[]
+}
+
+model milestones {
+  id         String   @id
+  project_id String
+  title      String
+  date_label String
+  status     String
+  sort_order Int
+  projects   projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model payment_intents {
+  id                   String              @id
+  project_id           String
+  payment_milestone_id String?
+  amount_inr           Int
+  method               String
+  status               String
+  created_at           String
+  confirmed_at         String?
+  payment_milestones   payment_milestones? @relation(fields: [payment_milestone_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  projects             projects            @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  receipts             receipts[]
+}
+
+model payment_milestones {
+  id                 String            @id
+  project_id         String
+  label              String
+  date_label         String
+  amount_inr         Int
+  status             String
+  certification_note String            @default("")
+  sort_order         Int
+  payment_intents    payment_intents[]
+  projects           projects          @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model planner_messages {
+  id         String @id
+  session_id String
+  sender     String
+  message    String
+  created_at String
+}
+
+model planner_sessions {
+  id               String   @id
+  project_id       String
+  preferences_json String
+  result_json      String
+  created_at       String
+  projects         projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model project_team {
+  id         String   @id
+  project_id String
+  initials   String
+  name       String
+  role       String
+  phone      String?
+  sort_order Int      @default(0)
+  projects   projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model projects {
+  id                 String               @id
+  organization_id    String
+  customer_name      String
+  project_name       String
+  location           String
+  progress_percent   Int
+  days_on_site       Int
+  days_remaining     Int
+  amount_paid_inr    Int
+  total_budget_inr   Int
+  last_updated_at    String
+  alert_text         String
+  boq_lines          boq_lines[]
+  design_documents   design_documents[]
+  design_revisions   design_revisions[]
+  milestones         milestones[]
+  payment_intents    payment_intents[]
+  payment_milestones payment_milestones[]
+  planner_sessions   planner_sessions[]
+  project_team       project_team[]
+  receipts           receipts[]
+  site_activity_logs site_activity_logs[]
+  site_cameras       site_cameras[]
+  user_project_roles user_project_roles[]
+
+  @@index([organization_id])
+}
+
+model receipts {
+  id                String          @id
+  project_id        String
+  payment_intent_id String
+  receipt_number    String
+  amount_inr        Int
+  html              String
+  created_at        String
+  payment_intents   payment_intents @relation(fields: [payment_intent_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  projects          projects        @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model site_activity_logs {
+  id          String   @id
+  project_id  String
+  time_label  String
+  description String
+  badge       String
+  color_key   String
+  sort_order  Int
+  projects    projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model site_cameras {
+  id             String   @id
+  project_id     String
+  name           String
+  location       String
+  status         String
+  active_viewers Int
+  stream_url     String
+  archive_url    String
+  sort_order     Int
+  projects       projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+enum RoleScope {
+  PLATFORM
+  ORGANIZATION
+  PROJECT
+}
+
+enum OverrideEffect {
+  GRANT
+  DENY
+}
+
+enum OverrideResourceType {
+  PROJECT
+  DOCUMENT
+  PAYMENT
+  CAMERA
+}
+
+model roles {
+  id          String    @id
+  name        String
+  description String
+  scope       RoleScope
+
+  role_permissions   role_permissions[]
+  user_org_roles     user_org_roles[]
+  user_project_roles user_project_roles[]
+}
+
+model permissions {
+  id          String @id
+  description String
+  category    String
+
+  role_permissions     role_permissions[]
+  permission_overrides permission_overrides[]
+
+  @@index([category])
+}
+
+model role_permissions {
+  role_id       String
+  permission_id String
+
+  roles       roles       @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  permissions permissions @relation(fields: [permission_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([role_id, permission_id])
+  @@index([permission_id])
+}
+
+model user_org_roles {
+  id              String    @id
+  user_id         String
+  organization_id String
+  role_id         String
+  created_at      DateTime  @default(now())
+  created_by      String
+  revoked_at      DateTime?
+
+  roles roles @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([user_id, organization_id])
+  @@index([organization_id, role_id])
+  @@index([role_id])
+}
+
+model user_project_roles {
+  id         String    @id
+  user_id    String
+  project_id String
+  role_id    String
+  created_at DateTime  @default(now())
+  created_by String
+  revoked_at DateTime?
+
+  projects projects @relation(fields: [project_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  roles    roles    @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([user_id, project_id])
+  @@index([project_id, role_id])
+  @@index([role_id])
+}
+
+model permission_overrides {
+  id            String               @id
+  user_id       String
+  resource_type OverrideResourceType
+  resource_id   String
+  permission_id String
+  effect        OverrideEffect
+  granted_by    String
+  reason        String
+  created_at    DateTime             @default(now())
+  expires_at    DateTime?
+
+  permissions permissions @relation(fields: [permission_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([user_id, resource_type, resource_id])
+  @@index([expires_at])
+  @@index([permission_id])
+}
+
+model platform_admins {
+  id         String    @id
+  user_id    String    @unique
+  granted_by String
+  granted_at DateTime  @default(now())
+  revoked_at DateTime?
+  reason     String
 }

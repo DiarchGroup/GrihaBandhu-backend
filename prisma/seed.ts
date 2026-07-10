@@ -8,43 +8,22 @@ const adapter = new PrismaPg({
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  const users = [
-    {
-      email: "admin@diarchgo.com",
-      name: "Admin",
+  await prisma.user.upsert({
+    where: { email: 'admin@diarchgo.com' },
+    update: {},
+    create: {
+      email: 'admin@diarchgo.com',
+      name: 'Admin',
     },
-    {
-      email: "john.doe@example.com",
-      name: "John Doe",
-    },
-    {
-      email: "jane.smith@example.com",
-      name: "Jane Smith",
-    },
-    {
-      email: "alice.johnson@example.com",
-      name: "Alice Johnson",
-    },
-    {
-      email: "bob.williams@example.com",
-      name: "Bob Williams",
-    },
-  ];
-
-  for (const user of users) {
-    await prisma.user.upsert({
-      where: { email: user.email },
-      update: user,
-      create: user,
-    });
-  }
-
-  console.log(`Seeded ${users.length} users`);
+  });
+  console.log('Seeding complete');
 }
 
 main()
-  .catch((e) => {
-    console.error(e);
-    process.exit(1);
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  .finally(async () => {
+    await prisma.$disconnect();
+  });
