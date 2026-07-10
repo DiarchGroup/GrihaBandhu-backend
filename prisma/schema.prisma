@@ -1,11 +1,6 @@
 generator client {
-<<<<<<< Updated upstream
-  provider     = "prisma-client"
-  output       = "../src/generated/prisma"
-=======
   provider = "prisma-client"
-  output   = "../generated/prisma"
->>>>>>> Stashed changes
+  output   = "../src/generated/prisma"
 }
 
 datasource db {
