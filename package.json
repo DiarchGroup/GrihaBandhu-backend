@@ -33,6 +33,7 @@
     "@nestjs/swagger": "^11.4.5",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
+    "@workos-inc/node": "^10.7.0",
     "joi": "^18.2.3",
     "morgan": "^1.11.0",
     "pg": "^8.22.0",

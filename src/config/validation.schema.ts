@@ -15,4 +15,7 @@ export const validationSchema = Joi.object({
   DATABASE_URL: Joi.string()
     .uri({ scheme: ['postgresql', 'postgres'] })
     .required(),
+
+  WORKOS_API_KEY: Joi.string().required(),
+  WORKOS_CLIENT_ID: Joi.string().required(),
 });
