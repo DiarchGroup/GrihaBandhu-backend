@@ -8,14 +8,6 @@ export class PrismaService
   extends PrismaClient
   implements OnModuleInit, OnModuleDestroy
 {
-  constructor(configService: ConfigService) {
-    super({
-      adapter: new PrismaPg({
-        connectionString: configService.getOrThrow<string>('database.url'),
-      }),
-    });
-  }
-
   async onModuleInit() {
     await this.$connect();
   }
