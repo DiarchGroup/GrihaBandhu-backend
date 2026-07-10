@@ -17,6 +17,7 @@ export class AuthController {
     return { url: this.authService.getAuthorizationUrl() };
   }
 
+  @Public()
   @Post('register')
   @ApiOperation({ summary: 'Register a new account' })
   register(@Body() registerDto: RegisterDto) {
