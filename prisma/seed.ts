@@ -8,10 +8,11 @@ const adapter = new PrismaPg({
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  await prisma.user.upsert({
+  await prisma.users.upsert({
     where: { email: 'admin@diarchgo.com' },
     update: {},
     create: {
+      id: 'user_seed_admin_diarchgo',
       email: 'admin@diarchgo.com',
       name: 'Admin',
     },

@@ -4,17 +4,23 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
+import { WorkosService } from '../../../infrastructure/workos/workos.service';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { Role } from '../../../common/enums/role.enum';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly workos: WorkosService,
+    private readonly configService: ConfigService,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -24,24 +30,42 @@ export class AuthGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<Request>();
-    const token = this.extractBearerToken(request);
-    if (!token) {
-      throw new UnauthorizedException('Missing bearer token');
+    const sessionData = this.extractSessionCookie(request);
+    if (!sessionData) {
+      throw new UnauthorizedException('Missing session');
     }
 
-    // TODO: verify the token (JWT) and load the real user.
-    // Dummy implementation: any non-empty token is accepted as a USER.
+    const session = this.workos.userManagement.loadSealedSession({
+      sessionData,
+      cookiePassword: this.configService.getOrThrow<string>(
+        'workos.cookiePassword',
+      ),
+    });
+    const result = await session.authenticate();
+    if (!result.authenticated) {
+      throw new UnauthorizedException(result.reason);
+    }
+
     request['user'] = {
-      id: 'dummy-user-id',
-      email: 'dummy@example.com',
+      id: result.user.id,
+      email: result.user.email,
       roles: [Role.USER],
     } satisfies AuthenticatedUser;
 
     return true;
   }
 
-  private extractBearerToken(request: Request): string | undefined {
-    const [type, token] = request.headers.authorization?.split(' ') ?? [];
-    return type === 'Bearer' ? token : undefined;
+  private extractSessionCookie(request: Request): string | undefined {
+    const header = request.headers.cookie;
+    if (!header) {
+      return undefined;
+    }
+    for (const pair of header.split(';')) {
+      const [name, ...rest] = pair.trim().split('=');
+      if (name === 'wos_session') {
+        return decodeURIComponent(rest.join('='));
+      }
+    }
+    return undefined;
   }
 }
