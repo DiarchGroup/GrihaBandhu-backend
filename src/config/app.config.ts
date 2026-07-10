@@ -15,6 +15,11 @@ export interface DatabaseConfig {
   url: string;
 }
 
+export interface WorkosConfig {
+  apiKey: string;
+  clientId: string;
+}
+
 export const appConfig = registerAs('app', (): AppConfig => ({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: parseInt(process.env.PORT ?? '3000', 10),
@@ -28,4 +33,9 @@ export const databaseConfig = registerAs('database', (): DatabaseConfig => ({
   name: process.env.DATABASE_NAME ?? 'grihabandhu',
   ssl: process.env.DATABASE_SSL === 'true',
   url: process.env.DATABASE_URL ?? '',
+}));
+
+export const workosConfig = registerAs('workos', (): WorkosConfig => ({
+  apiKey: process.env.WORKOS_API_KEY ?? '',
+  clientId: process.env.WORKOS_CLIENT_ID ?? '',
 }));
