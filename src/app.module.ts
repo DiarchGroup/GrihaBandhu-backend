@@ -4,11 +4,13 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { OrganizationRbacGuard } from './common/guards/organization-rbac.guard';
 import { ProjectRbacGuard } from './common/guards/project-rbac.guard';
 import { ConfigModule } from './config/config.module';
+import { AiModule } from './infrastructure/ai/ai.module';
 import { AuditLogModule } from './infrastructure/audit/audit-log.module';
 import { AuthorizationModule } from './infrastructure/authorization/authorization.module';
 import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { TenancyModule } from './infrastructure/tenancy/tenancy.module';
 import { WorkosModule } from './infrastructure/workos/workos.module';
+import { AiPlannerModule } from './modules/ai-planner/ai-planner.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuthGuard } from './modules/auth/guards/auth.guard';
 import { ContactModule } from './modules/contact/contact.module';
@@ -33,6 +35,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     TenancyModule,
     AuthorizationModule,
     AuditLogModule,
+    AiModule,
     HealthModule,
     AuthModule,
     UsersModule,
@@ -47,6 +50,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     PaymentsModule,
     LiveMonitorModule,
     DashboardModule,
+    AiPlannerModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

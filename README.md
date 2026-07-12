@@ -36,7 +36,9 @@ pnpm prisma:seed
 pnpm start:dev
 ```
 
-The API is now at `http://localhost:3000` and the Swagger UI at `http://localhost:3000/api/docs`.
+The API is now at `http://localhost:3000/api/v1` and the Swagger UI at `http://localhost:3000/api/docs`.
+
+> Every route is under the `/api/v1` prefix except `GET /callback` (the WorkOS AuthKit redirect target, which must match `WORKOS_REDIRECT_URI` exactly) and the Swagger UI itself.
 
 ## Project Structure (short version)
 

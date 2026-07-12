@@ -1,0 +1,109 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { AI_PROVIDER } from '../../infrastructure/ai/ai-provider.interface';
+import type {
+  AiProvider,
+  PlannerChatHistoryEntry,
+} from '../../infrastructure/ai/ai-provider.interface';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ProjectsService } from '../projects/projects.service';
+import { PlannerChatDto } from './dto/planner-chat.dto';
+import { PlannerPreferencesDto } from './dto/planner-preferences.dto';
+
+@Injectable()
+export class AiPlannerService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projectsService: ProjectsService,
+    @Inject(AI_PROVIDER) private readonly aiProvider: AiProvider,
+  ) {}
+
+  async chat(projectId: string, organizationId: string, dto: PlannerChatDto) {
+    await this.projectsService.findOneForOrganization(
+      projectId,
+      organizationId,
+    );
+
+    const sessionId =
+      dto.sessionId ??
+      (await this.createSession(
+        projectId,
+        {},
+        {
+          summary: 'Ad-hoc planner chat',
+        },
+      ));
+    await this.saveMessage(sessionId, 'user', dto.message);
+    const history = await this.getRecentMessages(sessionId);
+    const reply = await this.aiProvider.chat(dto.message, history);
+    await this.saveMessage(sessionId, 'bot', reply);
+
+    return { sessionId, reply };
+  }
+
+  async generate(
+    projectId: string,
+    organizationId: string,
+    dto: PlannerPreferencesDto,
+  ) {
+    await this.projectsService.findOneForOrganization(
+      projectId,
+      organizationId,
+    );
+
+    const result = await this.aiProvider.generatePlan(dto);
+    const sessionId = await this.createSession(projectId, dto, result);
+    await this.saveMessage(sessionId, 'bot', result.summary);
+
+    return { sessionId, result };
+  }
+
+  private async createSession(
+    projectId: string,
+    preferences: unknown,
+    result: unknown,
+  ): Promise<string> {
+    const id = `planner_${randomUUID()}`;
+    await this.prisma.planner_sessions.create({
+      data: {
+        id,
+        project_id: projectId,
+        preferences_json: JSON.stringify(preferences),
+        result_json: JSON.stringify(result),
+        created_at: new Date().toISOString(),
+      },
+    });
+    return id;
+  }
+
+  private async saveMessage(
+    sessionId: string,
+    sender: 'user' | 'bot',
+    message: string,
+  ): Promise<void> {
+    await this.prisma.planner_messages.create({
+      data: {
+        id: `msg_${randomUUID()}`,
+        session_id: sessionId,
+        sender,
+        message,
+        created_at: new Date().toISOString(),
+      },
+    });
+  }
+
+  private async getRecentMessages(
+    sessionId: string,
+  ): Promise<PlannerChatHistoryEntry[]> {
+    const rows = await this.prisma.planner_messages.findMany({
+      where: { session_id: sessionId },
+      orderBy: { created_at: 'desc' },
+      take: 8,
+      select: { sender: true, message: true },
+    });
+    return rows.reverse().map((row) => ({
+      sender: row.sender === 'user' ? 'user' : 'bot',
+      message: row.message,
+    }));
+  }
+}
