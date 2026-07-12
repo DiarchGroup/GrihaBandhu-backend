@@ -4,15 +4,22 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { users } from '../../generated/prisma/client';
+import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogService: AuditLogService,
+  ) {}
 
-  async create(createUserDto: CreateUserDto): Promise<users> {
+  async create(
+    createUserDto: CreateUserDto,
+    actorUserId?: string,
+  ): Promise<users> {
     const existing = await this.prisma.users.findUnique({
       where: { email: createUserDto.email },
     });
@@ -21,7 +28,15 @@ export class UsersService {
         `User with email ${createUserDto.email} already exists`,
       );
     }
-    return this.prisma.users.create({ data: createUserDto });
+    const created = await this.prisma.users.create({ data: createUserDto });
+    await this.auditLogService.record({
+      actorUserId,
+      action: 'user.create',
+      resourceType: 'users',
+      resourceId: created.id,
+      afterJson: created,
+    });
+    return created;
   }
 
   findAll(): Promise<users[]> {
@@ -36,14 +51,38 @@ export class UsersService {
     return user;
   }
 
-  async update(id: string, updateUserDto: UpdateUserDto): Promise<users> {
-    await this.findOne(id);
-    return this.prisma.users.update({ where: { id }, data: updateUserDto });
+  async update(
+    id: string,
+    updateUserDto: UpdateUserDto,
+    actorUserId?: string,
+  ): Promise<users> {
+    const before = await this.findOne(id);
+    const updated = await this.prisma.users.update({
+      where: { id },
+      data: updateUserDto,
+    });
+    await this.auditLogService.record({
+      actorUserId,
+      action: 'user.update',
+      resourceType: 'users',
+      resourceId: id,
+      beforeJson: before,
+      afterJson: updated,
+    });
+    return updated;
   }
 
-  async remove(id: string): Promise<users> {
-    await this.findOne(id);
-    return this.prisma.users.delete({ where: { id } });
+  async remove(id: string, actorUserId?: string): Promise<users> {
+    const before = await this.findOne(id);
+    const removed = await this.prisma.users.delete({ where: { id } });
+    await this.auditLogService.record({
+      actorUserId,
+      action: 'user.delete',
+      resourceType: 'users',
+      resourceId: id,
+      beforeJson: before,
+    });
+    return removed;
   }
 
   upsertFromWorkos(data: {

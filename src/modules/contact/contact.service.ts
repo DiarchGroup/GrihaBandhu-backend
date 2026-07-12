@@ -1,0 +1,25 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { contact_messages } from '../../generated/prisma/client';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { CreateContactMessageDto } from './dto/create-contact-message.dto';
+
+@Injectable()
+export class ContactService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  create(dto: CreateContactMessageDto): Promise<contact_messages> {
+    return this.prisma.contact_messages.create({
+      data: {
+        id: `contact_${randomUUID()}`,
+        name: dto.name,
+        phone: dto.phone,
+        email: dto.email,
+        city: dto.city,
+        help_type: dto.helpType,
+        message: dto.message,
+        created_at: new Date().toISOString(),
+      },
+    });
+  }
+}

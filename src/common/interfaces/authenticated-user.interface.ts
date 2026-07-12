@@ -4,4 +4,7 @@ export interface AuthenticatedUser {
   id: string;
   email: string;
   roles: Role[];
+  organizationId?: string;
+  orgRoles: string[];
+  orgPermissions: string[];
 }

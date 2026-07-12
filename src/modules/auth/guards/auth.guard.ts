@@ -50,6 +50,9 @@ export class AuthGuard implements CanActivate {
       id: result.user.id,
       email: result.user.email,
       roles: [Role.USER],
+      organizationId: result.organizationId,
+      orgRoles: result.roles ?? [],
+      orgPermissions: result.permissions ?? [],
     } satisfies AuthenticatedUser;
 
     return true;

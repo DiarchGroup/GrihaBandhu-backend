@@ -153,6 +153,7 @@ model projects {
   total_budget_inr   Int
   last_updated_at    String
   alert_text         String
+  organizations      organizations        @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   boq_lines          boq_lines[]
   design_documents   design_documents[]
   design_revisions   design_revisions[]
@@ -165,8 +166,40 @@ model projects {
   site_activity_logs site_activity_logs[]
   site_cameras       site_cameras[]
   user_project_roles user_project_roles[]
+  audit_logs         audit_logs[]
 
   @@index([organization_id])
+}
+
+model organizations {
+  id         String       @id
+  name       String
+  created_at DateTime     @default(now())
+  updated_at DateTime     @updatedAt
+  projects   projects[]
+  audit_logs audit_logs[]
+}
+
+model audit_logs {
+  id              String    @id
+  actor_user_id   String?
+  organization_id String?
+  project_id      String?
+  action          String
+  resource_type   String
+  resource_id     String?
+  before_json     Json?
+  after_json      Json?
+  ip_address      String?
+  created_at      DateTime  @default(now())
+
+  users         users?         @relation(fields: [actor_user_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  organizations organizations? @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  projects      projects?      @relation(fields: [project_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([organization_id, created_at])
+  @@index([actor_user_id])
+  @@index([resource_type, resource_id])
 }
 
 model receipts {
@@ -265,6 +298,7 @@ model user_org_roles {
   created_by      String
   revoked_at      DateTime?
 
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   roles roles @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([user_id, organization_id])
@@ -281,6 +315,7 @@ model user_project_roles {
   created_by String
   revoked_at DateTime?
 
+  users    users    @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   projects projects @relation(fields: [project_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   roles    roles    @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
@@ -301,6 +336,7 @@ model permission_overrides {
   created_at    DateTime             @default(now())
   expires_at    DateTime?
 
+  users       users       @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   permissions permissions @relation(fields: [permission_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([user_id, resource_type, resource_id])
@@ -315,6 +351,8 @@ model platform_admins {
   granted_at DateTime  @default(now())
   revoked_at DateTime?
   reason     String
+
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 }
 
 model users {
@@ -323,4 +361,10 @@ model users {
   name       String?
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
+
+  user_org_roles       user_org_roles[]
+  user_project_roles   user_project_roles[]
+  permission_overrides permission_overrides[]
+  platform_admins      platform_admins?
+  audit_logs           audit_logs[]
 }

@@ -1,12 +1,27 @@
-import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { Module, ValidationPipe } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { OrganizationRbacGuard } from './common/guards/organization-rbac.guard';
+import { ProjectRbacGuard } from './common/guards/project-rbac.guard';
 import { ConfigModule } from './config/config.module';
+import { AuditLogModule } from './infrastructure/audit/audit-log.module';
+import { AuthorizationModule } from './infrastructure/authorization/authorization.module';
 import { PrismaModule } from './infrastructure/prisma/prisma.module';
+import { TenancyModule } from './infrastructure/tenancy/tenancy.module';
 import { WorkosModule } from './infrastructure/workos/workos.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuthGuard } from './modules/auth/guards/auth.guard';
+import { ContactModule } from './modules/contact/contact.module';
+import { FranchiseModule } from './modules/franchise/franchise.module';
 import { HealthModule } from './modules/health/health.module';
+import { BoqModule } from './modules/boq/boq.module';
+import { DesignsModule } from './modules/designs/designs.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { LiveMonitorModule } from './modules/live-monitor/live-monitor.module';
+import { MaterialsModule } from './modules/materials/materials.module';
+import { OrganizationsModule } from './modules/organizations/organizations.module';
+import { PaymentsModule } from './modules/payments/payments.module';
+import { ProjectsModule } from './modules/projects/projects.module';
 import { UsersModule } from './modules/users/users.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
@@ -15,14 +30,37 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     ConfigModule,
     PrismaModule,
     WorkosModule,
+    TenancyModule,
+    AuthorizationModule,
+    AuditLogModule,
     HealthModule,
     AuthModule,
     UsersModule,
+    OrganizationsModule,
     WebhooksModule,
+    ContactModule,
+    FranchiseModule,
+    ProjectsModule,
+    MaterialsModule,
+    BoqModule,
+    DesignsModule,
+    PaymentsModule,
+    LiveMonitorModule,
+    DashboardModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_GUARD, useClass: OrganizationRbacGuard },
+    { provide: APP_GUARD, useClass: ProjectRbacGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    {
+      provide: APP_PIPE,
+      useValue: new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    },
   ],
 })
 export class AppModule {}
