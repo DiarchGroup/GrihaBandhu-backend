@@ -1,0 +1,57 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ProjectsService } from '../projects/projects.service';
+
+@Injectable()
+export class DashboardService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly projectsService: ProjectsService,
+  ) {}
+
+  async getSummaryForProject(projectId: string, organizationId: string) {
+    const project = await this.projectsService.findOneForOrganization(
+      projectId,
+      organizationId,
+    );
+
+    const [milestones, team, liveCameraCount, materialsCatalogCount] =
+      await Promise.all([
+        this.prisma.milestones.findMany({
+          where: { project_id: projectId },
+          orderBy: { sort_order: 'asc' },
+        }),
+        this.prisma.project_team.findMany({
+          where: { project_id: projectId },
+          orderBy: { sort_order: 'asc' },
+        }),
+        this.prisma.site_cameras.count({
+          where: { project_id: projectId, status: 'online' },
+        }),
+        this.prisma.materials.count(),
+      ]);
+
+    // No hardcoded "today report" or labor-count figures here — the old
+    // repo fabricated those; this only returns what's actually in the DB.
+    return {
+      project: {
+        id: project.id,
+        customerName: project.customer_name,
+        projectName: project.project_name,
+        location: project.location,
+        progressPercent: project.progress_percent,
+        daysOnSite: project.days_on_site,
+        daysRemaining: project.days_remaining,
+        amountPaidInr: project.amount_paid_inr,
+        totalBudgetInr: project.total_budget_inr,
+        budgetRemainingInr: project.total_budget_inr - project.amount_paid_inr,
+        alertText: project.alert_text,
+        lastUpdatedAt: project.last_updated_at,
+      },
+      milestones,
+      team,
+      liveCameraCount,
+      materialsCatalogCount,
+    };
+  }
+}

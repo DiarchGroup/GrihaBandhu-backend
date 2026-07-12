@@ -8,6 +8,8 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -19,8 +21,11 @@ export class UsersController {
 
   @Post()
   @ApiOperation({ summary: 'Create a user' })
-  create(@Body() createUserDto: CreateUserDto) {
-    return this.usersService.create(createUserDto);
+  create(
+    @Body() createUserDto: CreateUserDto,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    return this.usersService.create(createUserDto, currentUser?.id);
   }
 
   @Get()
@@ -37,13 +42,20 @@ export class UsersController {
 
   @Patch(':id')
   @ApiOperation({ summary: 'Update a user' })
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.usersService.update(id, updateUserDto);
+  update(
+    @Param('id') id: string,
+    @Body() updateUserDto: UpdateUserDto,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    return this.usersService.update(id, updateUserDto, currentUser?.id);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Delete a user' })
-  remove(@Param('id') id: string) {
-    return this.usersService.remove(id);
+  remove(
+    @Param('id') id: string,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    return this.usersService.remove(id, currentUser?.id);
   }
 }

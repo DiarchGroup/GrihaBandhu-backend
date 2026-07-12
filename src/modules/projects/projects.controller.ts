@@ -1,0 +1,86 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { CreateProjectDto } from './dto/create-project.dto';
+import { UpdateProjectDto } from './dto/update-project.dto';
+import { ProjectsService } from './projects.service';
+
+@ApiTags('projects')
+@Controller('projects')
+export class ProjectsController {
+  constructor(private readonly projectsService: ProjectsService) {}
+
+  @Post()
+  @ApiOperation({ summary: "Create a project in the caller's organization" })
+  create(
+    @Body() dto: CreateProjectDto,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const organizationId = requireOrganizationId(currentUser);
+    return this.projectsService.create(dto, organizationId, currentUser?.id);
+  }
+
+  @Get()
+  @ApiOperation({ summary: "List projects in the caller's organization" })
+  findAll(@CurrentUser() currentUser?: AuthenticatedUser) {
+    const organizationId = requireOrganizationId(currentUser);
+    return this.projectsService.findAllForOrganization(organizationId);
+  }
+
+  @RequireProjectPermission('project:view')
+  @Get(':projectId')
+  @ApiOperation({ summary: 'Get a project by id' })
+  findOne(
+    @Param('projectId') projectId: string,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const organizationId = requireOrganizationId(currentUser);
+    return this.projectsService.findOneForOrganization(
+      projectId,
+      organizationId,
+    );
+  }
+
+  @RequireProjectPermission('project:edit')
+  @Patch(':projectId')
+  @ApiOperation({ summary: 'Update a project' })
+  update(
+    @Param('projectId') projectId: string,
+    @Body() dto: UpdateProjectDto,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const organizationId = requireOrganizationId(currentUser);
+    return this.projectsService.update(
+      projectId,
+      organizationId,
+      dto,
+      currentUser?.id,
+    );
+  }
+
+  @RequireProjectPermission('project:delete')
+  @Delete(':projectId')
+  @ApiOperation({ summary: 'Delete a project' })
+  remove(
+    @Param('projectId') projectId: string,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const organizationId = requireOrganizationId(currentUser);
+    return this.projectsService.remove(
+      projectId,
+      organizationId,
+      currentUser?.id,
+    );
+  }
+}

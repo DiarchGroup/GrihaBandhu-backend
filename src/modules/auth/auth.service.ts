@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { WorkosService } from '../../infrastructure/workos/workos.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 
@@ -26,6 +27,7 @@ export class AuthService {
     private readonly workos: WorkosService,
     private readonly configService: ConfigService,
     private readonly usersService: UsersService,
+    private readonly organizationsService: OrganizationsService,
   ) {}
 
   getAuthorizationUrl(): string {
@@ -53,13 +55,23 @@ export class AuthService {
         throw error;
       });
 
-    // Lazy upsert fallback: keep the local shadow row in sync even if the
-    // WorkOS webhook for this user hasn't been delivered yet.
+    // Lazy upsert fallback: keep the local shadow rows in sync even if the
+    // WorkOS webhooks for this user/organization haven't been delivered yet.
     await this.usersService.upsertFromWorkos({
       id: authResult.user.id,
       email: authResult.user.email,
       name: authResult.user.name,
     });
+
+    if (authResult.organizationId) {
+      const organization = await this.workos.organizations.getOrganization(
+        authResult.organizationId,
+      );
+      await this.organizationsService.upsertFromWorkos({
+        id: organization.id,
+        name: organization.name,
+      });
+    }
 
     return {
       sealedSession: authResult.sealedSession,
