@@ -55,12 +55,16 @@ export class AuthService {
         throw error;
       });
 
+    const resolvedName =
+      authResult.user.name ??
+      ([authResult.user.firstName, authResult.user.lastName].filter(Boolean).join(' ') || null);
+
     // Lazy upsert fallback: keep the local shadow rows in sync even if the
     // WorkOS webhooks for this user/organization haven't been delivered yet.
     await this.usersService.upsertFromWorkos({
       id: authResult.user.id,
       email: authResult.user.email,
-      name: authResult.user.name,
+      name: resolvedName,
     });
 
     if (authResult.organizationId) {
@@ -75,7 +79,7 @@ export class AuthService {
 
     return {
       sealedSession: authResult.sealedSession,
-      user: authResult.user,
+      user: { ...authResult.user, name: resolvedName },
     };
   }
 
