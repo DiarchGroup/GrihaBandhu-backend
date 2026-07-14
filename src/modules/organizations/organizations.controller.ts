@@ -2,6 +2,7 @@ import { Body, Controller, Param, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireOrgPermission } from '../../common/decorators/org-permissions.decorator';
+import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { SendInvitationDto } from './dto/send-invitation.dto';
 import { OrganizationsService } from './organizations.service';
@@ -11,7 +12,7 @@ import { OrganizationsService } from './organizations.service';
 export class OrganizationsController {
   constructor(private readonly organizationsService: OrganizationsService) {}
 
-  @RequireOrgPermission('invitations:send')
+  @RequireOrgPermission(PERMISSIONS.INVITATIONS_SEND)
   @Post(':organizationId/invitations')
   @ApiOperation({ summary: 'Invite a user to an organization' })
   sendInvitation(

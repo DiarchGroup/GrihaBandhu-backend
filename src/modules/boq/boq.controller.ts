@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Patch } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
+import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { requireOrganizationId } from '../../common/utils/require-organization-id';
 import { BoqService } from './boq.service';
@@ -12,7 +13,7 @@ import { UpdateBoqLineDto } from './dto/update-boq-line.dto';
 export class BoqController {
   constructor(private readonly boqService: BoqService) {}
 
-  @RequireProjectPermission('boq:view')
+  @RequireProjectPermission(PERMISSIONS.BOQ_VIEW)
   @Get()
   @ApiOperation({ summary: 'Get the BOQ estimate for a project' })
   getBoq(
@@ -23,7 +24,7 @@ export class BoqController {
     return this.boqService.getBoqForProject(projectId, organizationId);
   }
 
-  @RequireProjectPermission('boq:create_estimate')
+  @RequireProjectPermission(PERMISSIONS.BOQ_CREATE_ESTIMATE)
   @Patch(':lineId')
   @ApiOperation({ summary: 'Update a BOQ line quantity' })
   updateLine(
