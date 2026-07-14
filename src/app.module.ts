@@ -1,5 +1,6 @@
 import { Module, ValidationPipe } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { OrganizationRbacGuard } from './common/guards/organization-rbac.guard';
 import { ProjectRbacGuard } from './common/guards/project-rbac.guard';
@@ -30,6 +31,10 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
 @Module({
   imports: [
     ConfigModule,
+    // Basic in-memory rate limiting, fine for a single beta EC2 instance.
+    // Move to a shared store (e.g. Redis via @nestjs/throttler's storage
+    // adapter) before scaling to multiple instances.
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
     PrismaModule,
     WorkosModule,
     TenancyModule,
@@ -53,6 +58,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     AiPlannerModule,
   ],
   providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_GUARD, useClass: OrganizationRbacGuard },
     { provide: APP_GUARD, useClass: ProjectRbacGuard },

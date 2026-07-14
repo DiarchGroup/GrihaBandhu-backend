@@ -3,6 +3,7 @@ import { registerAs } from '@nestjs/config';
 export interface AppConfig {
   nodeEnv: string;
   port: number;
+  frontendUrls: string[];
 }
 
 export interface DatabaseConfig {
@@ -26,6 +27,10 @@ export interface WorkosConfig {
 export const appConfig = registerAs('app', (): AppConfig => ({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: parseInt(process.env.PORT ?? '3000', 10),
+  frontendUrls: (process.env.FRONTEND_URLS ?? '')
+    .split(',')
+    .map((url) => url.trim())
+    .filter((url) => url.length > 0),
 }));
 
 export const databaseConfig = registerAs('database', (): DatabaseConfig => ({
