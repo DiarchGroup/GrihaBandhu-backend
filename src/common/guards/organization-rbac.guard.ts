@@ -32,6 +32,17 @@ export class OrganizationRbacGuard implements CanActivate {
       throw new ForbiddenException('No organization context on this request');
     }
 
+    // If the route targets a specific :organizationId, it must match the
+    // caller's own session organization — otherwise a permission held in the
+    // caller's org (e.g. invitations:send) could be used to act on a
+    // different tenant entirely.
+    const routeOrganizationId = request.params?.organizationId;
+    if (routeOrganizationId && routeOrganizationId !== user.organizationId) {
+      throw new ForbiddenException(
+        'Cannot act on a different organization than your own',
+      );
+    }
+
     const hasPermission = requiredPermissions.some(
       (permission) =>
         user.orgPermissions.includes(permission) ||
