@@ -10,6 +10,7 @@ import { Request } from 'express';
 import { WorkosService } from '../../../infrastructure/workos/workos.service';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { Role } from '../../../common/enums/role.enum';
+import { extractSessionCookie } from '../../../common/utils/extract-session-cookie';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 
 @Injectable()
@@ -30,7 +31,7 @@ export class AuthGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest<Request>();
-    const sessionData = this.extractSessionCookie(request);
+    const sessionData = extractSessionCookie(request);
     if (!sessionData) {
       throw new UnauthorizedException('Missing session');
     }
@@ -56,19 +57,5 @@ export class AuthGuard implements CanActivate {
     } satisfies AuthenticatedUser;
 
     return true;
-  }
-
-  private extractSessionCookie(request: Request): string | undefined {
-    const header = request.headers.cookie;
-    if (!header) {
-      return undefined;
-    }
-    for (const pair of header.split(';')) {
-      const [name, ...rest] = pair.trim().split('=');
-      if (name === 'wos_session') {
-        return decodeURIComponent(rest.join('='));
-      }
-    }
-    return undefined;
   }
 }
