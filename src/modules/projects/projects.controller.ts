@@ -10,6 +10,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
+import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { requireOrganizationId } from '../../common/utils/require-organization-id';
 import { CreateProjectDto } from './dto/create-project.dto';
@@ -38,7 +39,7 @@ export class ProjectsController {
     return this.projectsService.findAllForOrganization(organizationId);
   }
 
-  @RequireProjectPermission('project:view')
+  @RequireProjectPermission(PERMISSIONS.PROJECT_VIEW)
   @Get(':projectId')
   @ApiOperation({ summary: 'Get a project by id' })
   findOne(
@@ -52,7 +53,7 @@ export class ProjectsController {
     );
   }
 
-  @RequireProjectPermission('project:edit')
+  @RequireProjectPermission(PERMISSIONS.PROJECT_EDIT)
   @Patch(':projectId')
   @ApiOperation({ summary: 'Update a project' })
   update(
@@ -69,7 +70,7 @@ export class ProjectsController {
     );
   }
 
-  @RequireProjectPermission('project:delete')
+  @RequireProjectPermission(PERMISSIONS.PROJECT_DELETE)
   @Delete(':projectId')
   @ApiOperation({ summary: 'Delete a project' })
   remove(
