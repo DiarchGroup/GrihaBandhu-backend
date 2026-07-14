@@ -4,6 +4,8 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ConsoleLogger, RequestMethod } from '@nestjs/common';
 import morgan from 'morgan';
+import helmet from 'helmet';
+import compression from 'compression';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -15,6 +17,12 @@ async function bootstrap() {
   const logger = new ConsoleLogger('Bootstrap');
   app.use(morgan('dev'));
 
+  // CSP is disabled for now: a default strict policy would block the
+  // still-public Swagger UI at /api/docs. Tighten this once the real
+  // frontend's asset origins are known.
+  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(compression());
+
   // /callback is excluded because it's the WorkOS AuthKit redirect target —
   // WORKOS_REDIRECT_URI must match it exactly.
   app.setGlobalPrefix('api/v1', {
@@ -22,6 +30,14 @@ async function bootstrap() {
   });
 
   const configService = app.get(ConfigService);
+
+  // credentials: true is required because auth uses a session cookie
+  // (wos_session), not a bearer token — a wildcard origin is not usable
+  // together with credentialed requests anyway.
+  app.enableCors({
+    origin: configService.get<string[]>('app.frontendUrls', []),
+    credentials: true,
+  });
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Grihabandhu API')

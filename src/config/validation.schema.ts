@@ -5,6 +5,7 @@ export const validationSchema = Joi.object({
     .valid('development', 'production', 'test')
     .default('development'),
   PORT: Joi.number().port().default(3000),
+  FRONTEND_URLS: Joi.string().required(),
 
   DATABASE_HOST: Joi.string().default('localhost'),
   DATABASE_PORT: Joi.number().port().default(5432),

@@ -8,6 +8,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
+import { SkipThrottle } from '@nestjs/throttler';
 import { Public } from '../auth/decorators/public.decorator';
 import { WorkosWebhooksService } from './workos-webhooks.service';
 
@@ -17,6 +18,7 @@ export class WorkosWebhooksController {
   constructor(private readonly workosWebhooksService: WorkosWebhooksService) {}
 
   @Public()
+  @SkipThrottle()
   @Post()
   @ApiOperation({ summary: 'Receive WorkOS user sync webhooks' })
   async handle(
