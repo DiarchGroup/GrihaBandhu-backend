@@ -21,6 +21,9 @@ function isWorkosRequestError(error: unknown): error is WorkosRequestError {
   );
 }
 
+// Owns the WorkOS AuthKit lifecycle end to end (login redirect, callback,
+// logout) and keeps the local `users`/`organizations` shadow tables in sync
+// with WorkOS, which stays the source of truth for identity.
 @Injectable()
 export class AuthService {
   constructor(
@@ -85,5 +88,24 @@ export class AuthService {
 
   register(registerDto: RegisterDto) {
     throw new NotImplementedException('Register is not implemented yet');
+  }
+
+  async logout(sessionData: string, returnTo?: string): Promise<string | null> {
+    const session = this.workos.userManagement.loadSealedSession({
+      sessionData,
+      cookiePassword: this.configService.getOrThrow<string>(
+        'workos.cookiePassword',
+      ),
+    });
+
+    try {
+      return await session.getLogoutUrl({ returnTo });
+    } catch {
+      // getLogoutUrl() re-authenticates internally and throws if that fails
+      // (e.g. an expired access token). A dead session has nothing left to
+      // revoke at WorkOS, but the cookie gets cleared either way — so this
+      // still counts as a successful logout, just with no redirect to offer.
+      return null;
+    }
   }
 }
