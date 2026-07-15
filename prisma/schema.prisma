@@ -368,3 +368,54 @@ model users {
   platform_admins      platform_admins?
   audit_logs           audit_logs[]
 }
+
+model notifications {
+  id                String  @id
+  organization_id   String
+  recipient_user_id String
+  project_id        String?
+  type              String
+  title             String
+  body              String
+  data_json         Json?
+  read_at           String?
+  created_at        String
+
+  @@index([recipient_user_id, read_at])
+}
+
+model notification_templates {
+  id              String  @id
+  organization_id String?
+  type            String
+  channel         String
+  subject         String?
+  body_template   String
+  is_active       Boolean @default(true)
+  created_at      String
+
+  @@unique([organization_id, type, channel])
+}
+
+model delivery_attempts {
+  id                  String  @id
+  notification_id     String
+  channel             String
+  status              String
+  provider_message_id String?
+  error               String?
+  attempted_at        String
+
+  @@index([notification_id])
+}
+
+model user_notification_preferences {
+  id              String  @id
+  user_id         String
+  organization_id String
+  type            String
+  channel         String
+  enabled         Boolean @default(true)
+
+  @@unique([user_id, type, channel])
+}

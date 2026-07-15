@@ -20,6 +20,7 @@ import { BoqModule } from './modules/boq/boq.module';
 import { DesignsModule } from './modules/designs/designs.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { LiveMonitorModule } from './modules/live-monitor/live-monitor.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { MaterialsModule } from './modules/materials/materials.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -51,6 +52,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     LiveMonitorModule,
     DashboardModule,
     AiPlannerModule,
+    NotificationsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
