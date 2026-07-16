@@ -123,9 +123,9 @@ RolesGuard (common)               "Are you allowed?"
 Controller
 ```
 
-- **The auth module owns authentication**: JWT verification, login, register, refresh tokens, OAuth, user identity — `AuthGuard` and the `@Public()` decorator live in `modules/auth/`.
+- **The auth module owns authentication**: WorkOS AuthKit login/callback/logout, sealed session cookies, user identity — `AuthGuard` and the `@Public()` decorator live in `modules/auth/`.
 - **`common/` owns authorization**: role checking, permission checking, generic access control — `RolesGuard`, `@Roles()`, and the `Role` enum live in `common/`.
-- `AuthGuard` answers *who are you* — it validates the bearer token (currently a stub that accepts any token) and attaches `request.user` (`AuthenticatedUser`).
+- `AuthGuard` answers *who are you* — it validates the WorkOS sealed session cookie (`session.authenticate()`) and attaches the real `request.user` (`AuthenticatedUser`), not a stub.
 - `RolesGuard` answers *are you allowed* — it reads `@Roles(...)` metadata via `Reflector` and compares against `request.user.roles`. 401 = not authenticated; 403 = authenticated but not permitted.
 - `@Public()` marks a route as exempt from `AuthGuard`.
 - Guard order matters: `RolesGuard` depends on the user that `AuthGuard` attaches.
@@ -198,13 +198,15 @@ Rules:
 
 ```bash
 pnpm install
-cp .env.example .env            # fill in values
+cp .env.example .env            # ask a teammate for real DATABASE_URL/WORKOS_* values
 docker run --name grihabandhu-pg -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=grihabandhu -p 5432:5432 -d postgres:16
 pnpm prisma:migrate --name init
 pnpm prisma:seed
 pnpm start:dev
 ```
+
+> ⚠️ `DATABASE_URL` currently points at the shared RDS database (same one beta uses), not a local Postgres — the `docker run` line above is only needed if you're using a local database instead. Migrate/seed affect whatever `DATABASE_URL` points at; coordinate with the team before running them against the shared one.
 
 ### Adding a new feature module (the template)
 
@@ -271,8 +273,8 @@ Copy the shape of `src/modules/users/`:
 
 ## 10. Current Status / Known Stubs
 
-- `AuthService.login/register` throw `501 Not Implemented` — real hashing + JWT issuance pending.
-- `AuthGuard` accepts **any** non-empty bearer token and attaches a dummy user. It exists to establish the pattern; it provides no security yet. Guards are not yet registered globally.
+- Login is implemented via WorkOS AuthKit (`AuthService.getAuthorizationUrl`/`handleCallback`) — not a stub. `AuthService.register` still throws `501 Not Implemented`.
+- `AuthGuard` is registered globally (`APP_GUARD` in `app.module.ts`) and does real authentication — it validates the WorkOS sealed session cookie and attaches the real authenticated user; it is not a stub.
 - `User.role` is not yet a database field; the `Role` enum lives only in code.
 - No CI pipeline yet — the pre-push checklist in §7 is manual for now.
 

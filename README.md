@@ -22,13 +22,18 @@ pnpm install
 # 2. Configure environment
 cp .env.example .env      # then fill in real values
 
-# 3. Start PostgreSQL (example via Docker)
+# 3. Start PostgreSQL (example via Docker — only needed if you're using a
+#    local database; skip this if DATABASE_URL in your .env already points
+#    at the shared RDS database instead)
 docker run --name grihabandhu-pg \
   -e POSTGRES_PASSWORD=postgres \
   -e POSTGRES_DB=grihabandhu \
   -p 5432:5432 -d postgres:16
 
 # 4. Apply migrations and seed
+# NOTE: this runs against whatever DATABASE_URL currently points at. Right
+# now that's usually the shared RDS database (same one beta uses) — check
+# your .env before running this, and coordinate with the team first.
 pnpm prisma:migrate --name init
 pnpm prisma:seed
 
