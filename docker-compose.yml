@@ -1,0 +1,64 @@
+services:
+  # Not used yet — everyone connects to the shared RDS for now.
+  # To switch local dev to this instead: set DATABASE_HOST=postgres and
+  # update DATABASE_URL in .env, then run: docker compose --profile local up
+  postgres:
+    image: postgres:16-alpine
+    profiles: ['local']
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-grihabandhu}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-grihabandhu}
+      POSTGRES_DB: ${DATABASE_NAME:-grihabandhu}
+    ports:
+      - '${DATABASE_PORT:-5432}:5432'
+    volumes:
+      - grihabandhu_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${DATABASE_USER:-grihabandhu}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      # required: false — postgres only runs with --profile local, so
+      # this shouldn't block startup otherwise.
+      postgres:
+        condition: service_healthy
+        required: false
+    # Values come from whichever file is active: .env by default, or
+    # .env.beta with --env-file .env.beta. No DATABASE_URL override.
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: ${PORT:-3000}
+      FRONTEND_URLS: ${FRONTEND_URLS}
+      DATABASE_HOST: ${DATABASE_HOST}
+      DATABASE_PORT: ${DATABASE_PORT:-5432}
+      DATABASE_USER: ${DATABASE_USER}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      DATABASE_NAME: ${DATABASE_NAME}
+      DATABASE_SSL: ${DATABASE_SSL:-false}
+      DATABASE_URL: ${DATABASE_URL}
+      WORKOS_API_KEY: ${WORKOS_API_KEY}
+      WORKOS_CLIENT_ID: ${WORKOS_CLIENT_ID}
+      WORKOS_WEBHOOK_SECRET: ${WORKOS_WEBHOOK_SECRET}
+      WORKOS_REDIRECT_URI: ${WORKOS_REDIRECT_URI}
+      WORKOS_COOKIE_PASSWORD: ${WORKOS_COOKIE_PASSWORD}
+    ports:
+      - '${PORT:-3000}:3000'
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+volumes:
+  grihabandhu_postgres_data:
