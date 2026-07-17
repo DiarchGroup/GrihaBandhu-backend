@@ -15,11 +15,8 @@ export class AuthCallbackController {
 
   @Public()
   @Get('callback')
-  async callback(
-    @Query('code') code: string,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    const { sealedSession, user } = await this.authService.handleCallback(code);
+  async callback(@Query('code') code: string, @Res() res: Response) {
+    const { sealedSession } = await this.authService.handleCallback(code);
 
     res.cookie('wos_session', sealedSession, {
       httpOnly: true,
@@ -28,6 +25,12 @@ export class AuthCallbackController {
       path: '/',
     });
 
-    return { id: user.id, email: user.email, name: user.name };
+    // This whole flow is a real browser navigation, start to finish (WorkOS
+    // redirects the browser here directly) — so the response has to be
+    // another redirect, sending the user on to the actual app. Returning
+    // JSON here would just leave the browser sitting on raw data instead of
+    // landing anywhere useful.
+    const [frontendUrl] = this.configService.get<string[]>('app.frontendUrls', []);
+    res.redirect(302, frontendUrl ?? '/');
   }
 }
