@@ -1,6 +1,8 @@
 import { Body, Controller, Get, HttpCode, Post, Redirect, Req, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { extractSessionCookie } from '../../common/utils/extract-session-cookie';
 import { Public } from './decorators/public.decorator';
 import { AuthService } from './auth.service';
@@ -25,6 +27,14 @@ export class AuthController {
   @ApiOperation({ summary: 'Register a new account' })
   register(@Body() registerDto: RegisterDto) {
     return this.authService.register(registerDto);
+  }
+
+  // Not @Public() — the global AuthGuard already requires a valid session
+  // and throws 401 before this ever runs, so currentUser is always set here.
+  @Get('me')
+  @ApiOperation({ summary: "Get the current authenticated user's profile" })
+  me(@CurrentUser() currentUser?: AuthenticatedUser) {
+    return this.authService.getCurrentUser(currentUser!.id);
   }
 
   // Public and idempotent: a caller with no session or an already-expired

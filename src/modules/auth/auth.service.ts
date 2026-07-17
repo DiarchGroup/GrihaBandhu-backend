@@ -90,6 +90,11 @@ export class AuthService {
     throw new NotImplementedException('Register is not implemented yet');
   }
 
+  async getCurrentUser(userId: string) {
+    const user = await this.usersService.findOne(userId);
+    return { id: user.id, email: user.email, name: user.name };
+  }
+
   async logout(sessionData: string, returnTo?: string): Promise<string | null> {
     const session = this.workos.userManagement.loadSealedSession({
       sessionData,
