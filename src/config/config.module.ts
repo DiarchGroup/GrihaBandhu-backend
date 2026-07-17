@@ -1,6 +1,11 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule as NestConfigModule } from '@nestjs/config';
-import { appConfig, databaseConfig, workosConfig } from './app.config';
+import {
+  appConfig,
+  databaseConfig,
+  openaiConfig,
+  workosConfig,
+} from './app.config';
 import { validationSchema } from './validation.schema';
 
 @Module({
@@ -8,7 +13,7 @@ import { validationSchema } from './validation.schema';
     NestConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
-      load: [appConfig, databaseConfig, workosConfig],
+      load: [appConfig, databaseConfig, openaiConfig, workosConfig],
       validationSchema,
       validationOptions: {
         allowUnknown: true,

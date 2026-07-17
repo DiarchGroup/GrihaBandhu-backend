@@ -12,11 +12,12 @@ export class StubAiProvider implements AiProvider {
   generatePlan(): Promise<PlannerGenerateResult> {
     return Promise.resolve({
       summary: 'Here is your AI home concept.',
-      rooms: [{ name: 'Living room', size: '18x14 ft' }],
+      rooms: [{ name: 'Living room', size: '18x14 ft', floor: 'Ground floor' }],
       extraInfo: '',
       estimatedCost: 'Estimate pending architect review',
       vastuScore: 'Preliminary',
       nextStep: 'Assign an architect for refinement.',
+      floorPlans: [],
     });
   }
 

@@ -52,7 +52,17 @@ export class AiPlannerService {
     );
 
     const result = await this.aiProvider.generatePlan(dto);
-    const sessionId = await this.createSession(projectId, dto, result);
+
+    // Base64 drawings can be megabytes each — persist only lightweight metadata,
+    // not the pixels. Images are returned in the HTTP response instead.
+    const { floorPlans, ...persistable } = result;
+    const sessionId = await this.createSession(projectId, dto, {
+      ...persistable,
+      floorPlans: floorPlans.map(({ floor, drawingType }) => ({
+        floor,
+        drawingType,
+      })),
+    });
     await this.saveMessage(sessionId, 'bot', result.summary);
 
     return { sessionId, result };

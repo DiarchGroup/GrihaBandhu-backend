@@ -38,6 +38,20 @@ export const databaseConfig = registerAs('database', (): DatabaseConfig => ({
   url: process.env.DATABASE_URL ?? '',
 }));
 
+export interface OpenAiConfig {
+  apiKey: string;
+  // Chat/reasoning model for the LangChain ReAct planner agent.
+  chatModel: string;
+  // Text-to-image model for floor-plan drawings.
+  imageModel: string;
+}
+
+export const openaiConfig = registerAs('openai', (): OpenAiConfig => ({
+  apiKey: process.env.OPENAI_API_KEY ?? '',
+  chatModel: process.env.OPENAI_CHAT_MODEL ?? 'gpt-5.4-mini',
+  imageModel: process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2',
+}));
+
 export const workosConfig = registerAs('workos', (): WorkosConfig => ({
   apiKey: process.env.WORKOS_API_KEY ?? '',
   clientId: process.env.WORKOS_CLIENT_ID ?? '',
