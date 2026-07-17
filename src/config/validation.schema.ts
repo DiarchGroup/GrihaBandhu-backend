@@ -17,6 +17,11 @@ export const validationSchema = Joi.object({
     .uri({ scheme: ['postgresql', 'postgres'] })
     .required(),
 
+  // AI planner is optional: without a key the app boots with a stub provider.
+  OPENAI_API_KEY: Joi.string().allow('').default(''),
+  OPENAI_CHAT_MODEL: Joi.string().default('gpt-5.4-mini'),
+  OPENAI_IMAGE_MODEL: Joi.string().default('gpt-image-1'),
+
   WORKOS_API_KEY: Joi.string().required(),
   WORKOS_CLIENT_ID: Joi.string().required(),
   WORKOS_WEBHOOK_SECRET: Joi.string().required(),
