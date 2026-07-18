@@ -11,15 +11,45 @@ export interface PlannerPreferences {
   vastu: string;
   plotSize?: string;
   budget?: string;
+  // Number of floors to design. Used only when floorSpecs is not given.
+  // Defaults to 1 (ground floor) when omitted.
+  floors?: number;
+  // Explicit per-floor room assignment. When present it drives the design:
+  // the agent places exactly the listed rooms on each named floor (e.g. a
+  // swimming pool on the roof, a gym on the second floor). Overrides `floors`.
+  floorSpecs?: FloorSpec[];
+  // Drawing types to render per floor. Defaults to ['floor-plan'].
+  drawingTypes?: DrawingType[];
+}
+
+export interface FloorSpec {
+  // Floor name/label, e.g. "Ground floor", "Second floor", "Roof / terrace".
+  floor: string;
+  // Rooms/amenities to place on this floor.
+  rooms: string[];
+  notes?: string;
+}
+
+export type DrawingType =
+  'floor-plan' | 'electrical' | 'plumbing' | 'vastu' | 'elevation';
+
+export interface FloorPlanImage {
+  // e.g. "Ground floor", "First floor".
+  floor: string;
+  drawingType: DrawingType;
+  imageBase64: string;
 }
 
 export interface PlannerGenerateResult {
   summary: string;
-  rooms: Array<{ name: string; size: string }>;
+  rooms: Array<{ name: string; size: string; floor: string }>;
   extraInfo: string;
   estimatedCost: string;
   vastuScore: string;
   nextStep: string;
+  // Generated drawings, one entry per floor × drawing type. Empty when the
+  // stub provider is active (no OPENAI_API_KEY configured).
+  floorPlans: FloorPlanImage[];
 }
 
 export const AI_PROVIDER = Symbol('AI_PROVIDER');
