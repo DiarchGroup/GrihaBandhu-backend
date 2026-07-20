@@ -4,7 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
-import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { LiveMonitorService } from './live-monitor.service';
 
 @ApiTags('live-monitor')
@@ -19,10 +19,7 @@ export class LiveMonitorController {
     @Param('projectId') projectId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.liveMonitorService.getLiveMonitorForProject(
-      projectId,
-      organizationId,
-    );
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.liveMonitorService.getLiveMonitorForProject(projectId, scope);
   }
 }

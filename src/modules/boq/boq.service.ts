@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { ProjectsService } from '../projects/projects.service';
 
 const GST_RATE = 0.18;
 
@@ -9,18 +10,11 @@ const GST_RATE = 0.18;
 export class BoqService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projectsService: ProjectsService,
+    private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly auditLogService: AuditLogService,
   ) {}
 
-  async getBoqForProject(projectId: string, organizationId: string) {
-    // Confirms the project belongs to the caller's organization before
-    // touching any of its child data.
-    await this.projectsService.findOneForOrganization(
-      projectId,
-      organizationId,
-    );
-
+  private async buildBoqResponse(projectId: string) {
     const lines = await this.prisma.boq_lines.findMany({
       where: { project_id: projectId },
       orderBy: { sort_order: 'asc' },
@@ -36,16 +30,23 @@ export class BoqService {
     return { lines, subtotal, gst, grandTotal };
   }
 
+  async getBoqForProject(projectId: string, scope: ProjectAccessScope) {
+    // Confirms the project is accessible to the caller before touching any
+    // of its child data.
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+    return this.buildBoqResponse(projectId);
+  }
+
   async updateLineQuantity(
     projectId: string,
-    organizationId: string,
+    scope: ProjectAccessScope,
     lineId: string,
     quantity: number,
     actorUserId?: string,
   ) {
-    await this.projectsService.findOneForOrganization(
+    const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
-      organizationId,
+      scope,
     );
 
     const result = await this.prisma.boq_lines.updateMany({
@@ -60,7 +61,7 @@ export class BoqService {
 
     await this.auditLogService.record({
       actorUserId,
-      organizationId,
+      organizationId: project.organization_id,
       projectId,
       action: 'boq.update_quantity',
       resourceType: 'boq_lines',
@@ -68,6 +69,6 @@ export class BoqService {
       afterJson: { quantity },
     });
 
-    return this.getBoqForProject(projectId, organizationId);
+    return this.buildBoqResponse(projectId);
   }
 }

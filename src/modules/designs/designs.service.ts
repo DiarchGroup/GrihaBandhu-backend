@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { ProjectsService } from '../projects/projects.service';
 import { CreateDesignRevisionDto } from './dto/create-design-revision.dto';
 
 const FREE_REVISION_LIMIT = 3;
@@ -11,15 +12,12 @@ const FREE_REVISION_LIMIT = 3;
 export class DesignsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projectsService: ProjectsService,
+    private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly auditLogService: AuditLogService,
   ) {}
 
-  async getDesignsForProject(projectId: string, organizationId: string) {
-    await this.projectsService.findOneForOrganization(
-      projectId,
-      organizationId,
-    );
+  async getDesignsForProject(projectId: string, scope: ProjectAccessScope) {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
     const [documents, used] = await Promise.all([
       this.prisma.design_documents.findMany({
@@ -43,13 +41,13 @@ export class DesignsService {
 
   async createRevision(
     projectId: string,
-    organizationId: string,
+    scope: ProjectAccessScope,
     dto: CreateDesignRevisionDto,
     actorUserId?: string,
   ) {
-    await this.projectsService.findOneForOrganization(
+    const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
-      organizationId,
+      scope,
     );
 
     const used = await this.prisma.design_revisions.count({
@@ -74,7 +72,7 @@ export class DesignsService {
 
     await this.auditLogService.record({
       actorUserId,
-      organizationId,
+      organizationId: project.organization_id,
       projectId,
       action: 'design_revision.create',
       resourceType: 'design_revisions',

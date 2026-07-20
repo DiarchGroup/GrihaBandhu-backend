@@ -4,7 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
-import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { CreatePaymentIntentDto } from './dto/create-payment-intent.dto';
 import { PaymentsService } from './payments.service';
 
@@ -20,11 +20,8 @@ export class PaymentsController {
     @Param('projectId') projectId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.paymentsService.getPaymentsForProject(
-      projectId,
-      organizationId,
-    );
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.paymentsService.getPaymentsForProject(projectId, scope);
   }
 
   @RequireProjectPermission(PERMISSIONS.PAYMENT_TRIGGER_REQUEST)
@@ -35,10 +32,10 @@ export class PaymentsController {
     @Body() dto: CreatePaymentIntentDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
+    const scope = resolveProjectAccessScope(currentUser);
     return this.paymentsService.createIntent(
       projectId,
-      organizationId,
+      scope,
       dto,
       currentUser?.id,
     );

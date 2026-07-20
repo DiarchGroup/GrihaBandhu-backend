@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { organizations } from '../../generated/prisma/client';
+import { organizations, projects } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { WorkosService } from '../../infrastructure/workos/workos.service';
@@ -11,6 +11,16 @@ export class OrganizationsService {
     private readonly workos: WorkosService,
     private readonly auditLogService: AuditLogService,
   ) {}
+
+  findAll(): Promise<organizations[]> {
+    return this.prisma.organizations.findMany();
+  }
+
+  findProjectsForOrganization(organizationId: string): Promise<projects[]> {
+    return this.prisma.projects.findMany({
+      where: { organization_id: organizationId },
+    });
+  }
 
   upsertFromWorkos(data: { id: string; name: string }): Promise<organizations> {
     return this.prisma.organizations.upsert({

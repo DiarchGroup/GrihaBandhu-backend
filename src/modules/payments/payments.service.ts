@@ -5,23 +5,21 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { ProjectsService } from '../projects/projects.service';
 import { CreatePaymentIntentDto } from './dto/create-payment-intent.dto';
 
 @Injectable()
 export class PaymentsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projectsService: ProjectsService,
+    private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly auditLogService: AuditLogService,
   ) {}
 
-  async getPaymentsForProject(projectId: string, organizationId: string) {
-    await this.projectsService.findOneForOrganization(
-      projectId,
-      organizationId,
-    );
+  async getPaymentsForProject(projectId: string, scope: ProjectAccessScope) {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
     const milestones = await this.prisma.payment_milestones.findMany({
       where: { project_id: projectId },
@@ -44,13 +42,13 @@ export class PaymentsService {
 
   async createIntent(
     projectId: string,
-    organizationId: string,
+    scope: ProjectAccessScope,
     dto: CreatePaymentIntentDto,
     actorUserId?: string,
   ) {
-    await this.projectsService.findOneForOrganization(
+    const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
-      organizationId,
+      scope,
     );
 
     const milestone = dto.milestoneId
@@ -85,7 +83,7 @@ export class PaymentsService {
 
     await this.auditLogService.record({
       actorUserId,
-      organizationId,
+      organizationId: project.organization_id,
       projectId,
       action: 'payment_intent.create',
       resourceType: 'payment_intents',

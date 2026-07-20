@@ -7,4 +7,5 @@ export interface AuthenticatedUser {
   organizationId?: string;
   orgRoles: string[];
   orgPermissions: string[];
+  isPlatformAdmin: boolean;
 }

@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
+import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { WorkosService } from '../../../infrastructure/workos/workos.service';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { Role } from '../../../common/enums/role.enum';
@@ -19,6 +20,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly workos: WorkosService,
     private readonly configService: ConfigService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -47,6 +49,10 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException(result.reason);
     }
 
+    const platformAdmin = await this.prisma.platform_admins.findFirst({
+      where: { user_id: result.user.id, revoked_at: null },
+    });
+
     request['user'] = {
       id: result.user.id,
       email: result.user.email,
@@ -54,6 +60,7 @@ export class AuthGuard implements CanActivate {
       organizationId: result.organizationId,
       orgRoles: result.roles ?? [],
       orgPermissions: result.permissions ?? [],
+      isPlatformAdmin: !!platformAdmin,
     } satisfies AuthenticatedUser;
 
     return true;

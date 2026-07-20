@@ -31,6 +31,10 @@ export class ProjectRbacGuard implements CanActivate {
     if (!user) {
       throw new ForbiddenException('No authenticated user on request');
     }
+    // Platform admins bypass tenant-scoped project RBAC entirely.
+    if (user.isPlatformAdmin) {
+      return true;
+    }
 
     const projectId = request.params?.projectId;
     if (!projectId || Array.isArray(projectId)) {

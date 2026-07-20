@@ -1,18 +1,19 @@
 import { Injectable } from '@nestjs/common';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { ProjectsService } from '../projects/projects.service';
 
 @Injectable()
 export class DashboardService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projectsService: ProjectsService,
+    private readonly projectAccessResolver: ProjectAccessResolver,
   ) {}
 
-  async getSummaryForProject(projectId: string, organizationId: string) {
-    const project = await this.projectsService.findOneForOrganization(
+  async getSummaryForProject(projectId: string, scope: ProjectAccessScope) {
+    const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
-      organizationId,
+      scope,
     );
 
     const [milestones, team, liveCameraCount, materialsCatalogCount] =
