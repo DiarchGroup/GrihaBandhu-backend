@@ -5,8 +5,9 @@ import type {
   AiProvider,
   PlannerChatHistoryEntry,
 } from '../../infrastructure/ai/ai-provider.interface';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { ProjectsService } from '../projects/projects.service';
 import { PlannerChatDto } from './dto/planner-chat.dto';
 import { PlannerPreferencesDto } from './dto/planner-preferences.dto';
 
@@ -14,15 +15,12 @@ import { PlannerPreferencesDto } from './dto/planner-preferences.dto';
 export class AiPlannerService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly projectsService: ProjectsService,
+    private readonly projectAccessResolver: ProjectAccessResolver,
     @Inject(AI_PROVIDER) private readonly aiProvider: AiProvider,
   ) {}
 
-  async chat(projectId: string, organizationId: string, dto: PlannerChatDto) {
-    await this.projectsService.findOneForOrganization(
-      projectId,
-      organizationId,
-    );
+  async chat(projectId: string, scope: ProjectAccessScope, dto: PlannerChatDto) {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
     const sessionId =
       dto.sessionId ??
@@ -43,13 +41,10 @@ export class AiPlannerService {
 
   async generate(
     projectId: string,
-    organizationId: string,
+    scope: ProjectAccessScope,
     dto: PlannerPreferencesDto,
   ) {
-    await this.projectsService.findOneForOrganization(
-      projectId,
-      organizationId,
-    );
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
     const result = await this.aiProvider.generatePlan(dto);
 

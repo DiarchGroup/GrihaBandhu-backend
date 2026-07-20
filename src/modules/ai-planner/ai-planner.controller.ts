@@ -2,7 +2,7 @@ import { Body, Controller, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
-import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { AiPlannerService } from './ai-planner.service';
 import { PlannerChatDto } from './dto/planner-chat.dto';
 import { PlannerPreferencesDto } from './dto/planner-preferences.dto';
@@ -23,8 +23,8 @@ export class AiPlannerController {
     @Body() dto: PlannerChatDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.aiPlannerService.chat(projectId, organizationId, dto);
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.aiPlannerService.chat(projectId, scope, dto);
   }
 
   @Post('generate')
@@ -35,7 +35,7 @@ export class AiPlannerController {
     @Body() dto: PlannerPreferencesDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.aiPlannerService.generate(projectId, organizationId, dto);
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.aiPlannerService.generate(projectId, scope, dto);
   }
 }

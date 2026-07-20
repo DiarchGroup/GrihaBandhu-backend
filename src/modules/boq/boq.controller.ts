@@ -4,7 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
-import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { BoqService } from './boq.service';
 import { UpdateBoqLineDto } from './dto/update-boq-line.dto';
 
@@ -20,8 +20,8 @@ export class BoqController {
     @Param('projectId') projectId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.boqService.getBoqForProject(projectId, organizationId);
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.boqService.getBoqForProject(projectId, scope);
   }
 
   @RequireProjectPermission(PERMISSIONS.BOQ_CREATE_ESTIMATE)
@@ -33,10 +33,10 @@ export class BoqController {
     @Body() dto: UpdateBoqLineDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
+    const scope = resolveProjectAccessScope(currentUser);
     return this.boqService.updateLineQuantity(
       projectId,
-      organizationId,
+      scope,
       lineId,
       dto.quantity,
       currentUser?.id,

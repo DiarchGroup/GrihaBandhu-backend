@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { OrganizationRbacGuard } from './common/guards/organization-rbac.guard';
+import { PlatformAdminGuard } from './common/guards/platform-admin.guard';
 import { ProjectRbacGuard } from './common/guards/project-rbac.guard';
 import { ConfigModule } from './config/config.module';
 import { AiModule } from './infrastructure/ai/ai.module';
@@ -60,6 +61,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_GUARD, useClass: PlatformAdminGuard },
     { provide: APP_GUARD, useClass: OrganizationRbacGuard },
     { provide: APP_GUARD, useClass: ProjectRbacGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

@@ -13,6 +13,8 @@ import { RequireProjectPermission } from '../../common/decorators/project-permis
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { ProjectsService } from './projects.service';
@@ -20,7 +22,10 @@ import { ProjectsService } from './projects.service';
 @ApiTags('projects')
 @Controller('projects')
 export class ProjectsController {
-  constructor(private readonly projectsService: ProjectsService) {}
+  constructor(
+    private readonly projectsService: ProjectsService,
+    private readonly projectAccessResolver: ProjectAccessResolver,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: "Create a project in the caller's organization" })
@@ -46,11 +51,8 @@ export class ProjectsController {
     @Param('projectId') projectId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.projectsService.findOneForOrganization(
-      projectId,
-      organizationId,
-    );
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.projectAccessResolver.getAccessibleProject(projectId, scope);
   }
 
   @RequireProjectPermission(PERMISSIONS.PROJECT_EDIT)
@@ -61,13 +63,8 @@ export class ProjectsController {
     @Body() dto: UpdateProjectDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.projectsService.update(
-      projectId,
-      organizationId,
-      dto,
-      currentUser?.id,
-    );
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.projectsService.update(projectId, scope, dto, currentUser?.id);
   }
 
   @RequireProjectPermission(PERMISSIONS.PROJECT_DELETE)
@@ -77,11 +74,7 @@ export class ProjectsController {
     @Param('projectId') projectId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.projectsService.remove(
-      projectId,
-      organizationId,
-      currentUser?.id,
-    );
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.projectsService.remove(projectId, scope, currentUser?.id);
   }
 }

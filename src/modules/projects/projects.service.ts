@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { projects } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
@@ -11,6 +13,7 @@ export class ProjectsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogService: AuditLogService,
+    private readonly projectAccessResolver: ProjectAccessResolver,
   ) {}
 
   async create(
@@ -54,26 +57,16 @@ export class ProjectsService {
     });
   }
 
-  async findOneForOrganization(
-    id: string,
-    organizationId: string,
-  ): Promise<projects> {
-    const project = await this.prisma.projects.findFirst({
-      where: { id, organization_id: organizationId },
-    });
-    if (!project) {
-      throw new NotFoundException(`Project with id ${id} not found`);
-    }
-    return project;
-  }
-
   async update(
     id: string,
-    organizationId: string,
+    scope: ProjectAccessScope,
     dto: UpdateProjectDto,
     actorUserId?: string,
   ): Promise<projects> {
-    const before = await this.findOneForOrganization(id, organizationId);
+    const before = await this.projectAccessResolver.getAccessibleProject(
+      id,
+      scope,
+    );
     const updated = await this.prisma.projects.update({
       where: { id },
       data: {
@@ -91,7 +84,7 @@ export class ProjectsService {
     });
     await this.auditLogService.record({
       actorUserId,
-      organizationId,
+      organizationId: before.organization_id,
       action: 'project.update',
       resourceType: 'projects',
       resourceId: id,
@@ -103,14 +96,17 @@ export class ProjectsService {
 
   async remove(
     id: string,
-    organizationId: string,
+    scope: ProjectAccessScope,
     actorUserId?: string,
   ): Promise<projects> {
-    const before = await this.findOneForOrganization(id, organizationId);
+    const before = await this.projectAccessResolver.getAccessibleProject(
+      id,
+      scope,
+    );
     const removed = await this.prisma.projects.delete({ where: { id } });
     await this.auditLogService.record({
       actorUserId,
-      organizationId,
+      organizationId: before.organization_id,
       action: 'project.delete',
       resourceType: 'projects',
       resourceId: id,

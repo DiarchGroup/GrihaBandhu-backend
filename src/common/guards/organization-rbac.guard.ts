@@ -27,6 +27,10 @@ export class OrganizationRbacGuard implements CanActivate {
     if (!user) {
       throw new ForbiddenException('No authenticated user on request');
     }
+    // Platform admins bypass tenant-scoped org RBAC entirely.
+    if (user.isPlatformAdmin) {
+      return true;
+    }
     // Organization validation must happen before the permission check itself.
     if (!user.organizationId) {
       throw new ForbiddenException('No organization context on this request');

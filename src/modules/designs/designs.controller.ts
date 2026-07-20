@@ -4,7 +4,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
-import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { CreateDesignRevisionDto } from './dto/create-design-revision.dto';
 import { DesignsService } from './designs.service';
 
@@ -20,8 +20,8 @@ export class DesignsController {
     @Param('projectId') projectId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.designsService.getDesignsForProject(projectId, organizationId);
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.designsService.getDesignsForProject(projectId, scope);
   }
 
   @RequireProjectPermission(PERMISSIONS.DRAWING_UPLOAD_REVISION)
@@ -32,10 +32,10 @@ export class DesignsController {
     @Body() dto: CreateDesignRevisionDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
+    const scope = resolveProjectAccessScope(currentUser);
     return this.designsService.createRevision(
       projectId,
-      organizationId,
+      scope,
       dto,
       currentUser?.id,
     );
