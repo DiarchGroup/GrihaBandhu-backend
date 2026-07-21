@@ -9,6 +9,12 @@ import {
 } from 'class-validator';
 
 export class CreateProjectDto {
+  @ApiPropertyOptional({ example: 'org_123' })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  organizationId?: string;
+
   @ApiProperty({ example: 'Rohan Sharma' })
   @IsString()
   @MinLength(1)

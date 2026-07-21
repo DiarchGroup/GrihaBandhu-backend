@@ -1,18 +1,22 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   Patch,
   Post,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequirePlatformAdmin } from '../../common/decorators/platform-admin.decorator';
 import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { OrganizationsService } from '../organizations/organizations.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { CreateProjectDto } from './dto/create-project.dto';
@@ -25,16 +29,27 @@ export class ProjectsController {
   constructor(
     private readonly projectsService: ProjectsService,
     private readonly projectAccessResolver: ProjectAccessResolver,
+    private readonly organizationsService: OrganizationsService,
   ) {}
 
+  // Platform-admin-only for now: they aren't scoped to one organization, so
+  // they must name the target org explicitly. Organization Admin creation
+  // (deriving organizationId from the session instead) is a later phase.
+  @RequirePlatformAdmin()
   @Post()
-  @ApiOperation({ summary: "Create a project in the caller's organization" })
-  create(
+  @ApiOperation({ summary: 'Create a project for a given organization (platform admin only)' })
+  async create(
     @Body() dto: CreateProjectDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const organizationId = requireOrganizationId(currentUser);
-    return this.projectsService.create(dto, organizationId, currentUser?.id);
+    if (!dto.organizationId) {
+      throw new BadRequestException('organizationId is required');
+    }
+    const organization = await this.organizationsService.findById(dto.organizationId);
+    if (!organization) {
+      throw new NotFoundException('Organization not found');
+    }
+    return this.projectsService.create(dto, organization.id, currentUser?.id);
   }
 
   @Get()
