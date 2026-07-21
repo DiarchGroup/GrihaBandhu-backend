@@ -89,6 +89,7 @@ export class AuthService {
     };
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   register(registerDto: RegisterDto) {
     throw new NotImplementedException('Register is not implemented yet');
   }
