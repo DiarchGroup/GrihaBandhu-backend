@@ -16,6 +16,10 @@ export class OrganizationsService {
     return this.prisma.organizations.findMany();
   }
 
+  findById(organizationId: string): Promise<organizations | null> {
+    return this.prisma.organizations.findUnique({ where: { id: organizationId } });
+  }
+
   findProjectsForOrganization(organizationId: string): Promise<projects[]> {
     return this.prisma.projects.findMany({
       where: { organization_id: organizationId },
