@@ -9,6 +9,18 @@ import { PrismaService } from '../prisma/prisma.service';
 export class ProjectRoleResolver {
   constructor(private readonly prisma: PrismaService) {}
 
+  async resolveRoles(
+    userId: string,
+    projectId: string,
+  ): Promise<{ id: string; name: string }[]> {
+    const assignments = await this.prisma.user_project_roles.findMany({
+      where: { user_id: userId, project_id: projectId, revoked_at: null },
+      select: { roles: { select: { id: true, name: true } } },
+    });
+
+    return assignments.map((assignment) => assignment.roles);
+  }
+
   async resolvePermissions(
     userId: string,
     projectId: string,

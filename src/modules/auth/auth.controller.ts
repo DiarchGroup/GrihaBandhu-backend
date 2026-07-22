@@ -43,7 +43,7 @@ export class AuthController {
   @Get('me')
   @ApiOperation({ summary: "Get the current authenticated user's profile" })
   me(@CurrentUser() currentUser?: AuthenticatedUser) {
-    return this.authService.getCurrentUser(currentUser!.id);
+    return this.authService.getCurrentUser(currentUser!);
   }
 
   // Public and idempotent: a caller with no session or an already-expired

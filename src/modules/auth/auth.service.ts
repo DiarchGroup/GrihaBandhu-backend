@@ -4,6 +4,7 @@ import {
   NotImplementedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { WorkosService } from '../../infrastructure/workos/workos.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { UsersService } from '../users/users.service';
@@ -94,9 +95,16 @@ export class AuthService {
     throw new NotImplementedException('Register is not implemented yet');
   }
 
-  async getCurrentUser(userId: string) {
-    const user = await this.usersService.findOne(userId);
-    return { id: user.id, email: user.email, name: user.name };
+  async getCurrentUser(currentUser: AuthenticatedUser) {
+    const user = await this.usersService.findOne(currentUser.id);
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      organizationId: currentUser.organizationId,
+      orgRoles: currentUser.orgRoles,
+      isPlatformAdmin: currentUser.isPlatformAdmin,
+    };
   }
 
   async logout(sessionData: string, returnTo?: string): Promise<string | null> {

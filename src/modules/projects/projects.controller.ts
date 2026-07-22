@@ -19,6 +19,7 @@ import { requireOrganizationId } from '../../common/utils/require-organization-i
 import { OrganizationsService } from '../organizations/organizations.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
+import { ProjectRoleResolver } from '../../infrastructure/authorization/project-role-resolver.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { ProjectsService } from './projects.service';
@@ -30,6 +31,7 @@ export class ProjectsController {
     private readonly projectsService: ProjectsService,
     private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly organizationsService: OrganizationsService,
+    private readonly projectRoleResolver: ProjectRoleResolver,
   ) {}
 
   // Platform-admin-only for now: they aren't scoped to one organization, so
@@ -37,7 +39,9 @@ export class ProjectsController {
   // (deriving organizationId from the session instead) is a later phase.
   @RequirePlatformAdmin()
   @Post()
-  @ApiOperation({ summary: 'Create a project for a given organization (platform admin only)' })
+  @ApiOperation({
+    summary: 'Create a project for a given organization (platform admin only)',
+  })
   async create(
     @Body() dto: CreateProjectDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
@@ -45,7 +49,9 @@ export class ProjectsController {
     if (!dto.organizationId) {
       throw new BadRequestException('organizationId is required');
     }
-    const organization = await this.organizationsService.findById(dto.organizationId);
+    const organization = await this.organizationsService.findById(
+      dto.organizationId,
+    );
     if (!organization) {
       throw new NotFoundException('Organization not found');
     }
@@ -68,6 +74,22 @@ export class ProjectsController {
   ) {
     const scope = resolveProjectAccessScope(currentUser);
     return this.projectAccessResolver.getAccessibleProject(projectId, scope);
+  }
+
+  @RequireProjectPermission(PERMISSIONS.PROJECT_VIEW)
+  @Get(':projectId/me')
+  @ApiOperation({
+    summary: "Get the caller's role(s) and permissions on a project",
+  })
+  async getMyRole(
+    @Param('projectId') projectId: string,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const [roles, permissions] = await Promise.all([
+      this.projectRoleResolver.resolveRoles(currentUser!.id, projectId),
+      this.projectRoleResolver.resolvePermissions(currentUser!.id, projectId),
+    ]);
+    return { roles, permissions };
   }
 
   @RequireProjectPermission(PERMISSIONS.PROJECT_EDIT)
