@@ -25,9 +25,7 @@ export class OrganizationsController {
   @ApiOperation({
     summary: 'List projects for any organization (platform admin only)',
   })
-  findProjectsForOrganization(
-    @Param('organizationId') organizationId: string,
-  ) {
+  findProjectsForOrganization(@Param('organizationId') organizationId: string) {
     return this.organizationsService.findProjectsForOrganization(
       organizationId,
     );

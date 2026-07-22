@@ -21,8 +21,8 @@ const MANAGE_USERS_PERMISSION = 'users:manage';
 function canManage(currentUser: AuthenticatedUser | undefined): boolean {
   return Boolean(
     currentUser &&
-      (currentUser.orgPermissions.includes(MANAGE_USERS_PERMISSION) ||
-        currentUser.orgRoles.includes(MANAGE_USERS_PERMISSION)),
+    (currentUser.orgPermissions.includes(MANAGE_USERS_PERMISSION) ||
+      currentUser.orgRoles.includes(MANAGE_USERS_PERMISSION)),
   );
 }
 

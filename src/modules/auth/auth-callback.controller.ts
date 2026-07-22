@@ -30,7 +30,10 @@ export class AuthCallbackController {
     // another redirect, sending the user on to the actual app. Returning
     // JSON here would just leave the browser sitting on raw data instead of
     // landing anywhere useful.
-    const [frontendUrl] = this.configService.get<string[]>('app.frontendUrls', []);
+    const [frontendUrl] = this.configService.get<string[]>(
+      'app.frontendUrls',
+      [],
+    );
     res.redirect(302, frontendUrl ?? '/');
   }
 }

@@ -19,7 +19,11 @@ export class AiPlannerService {
     @Inject(AI_PROVIDER) private readonly aiProvider: AiProvider,
   ) {}
 
-  async chat(projectId: string, scope: ProjectAccessScope, dto: PlannerChatDto) {
+  async chat(
+    projectId: string,
+    scope: ProjectAccessScope,
+    dto: PlannerChatDto,
+  ) {
     await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
     const sessionId =
