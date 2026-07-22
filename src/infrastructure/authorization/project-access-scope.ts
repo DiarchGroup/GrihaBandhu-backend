@@ -2,8 +2,7 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { requireOrganizationId } from '../../common/utils/require-organization-id';
 
 export type ProjectAccessScope =
-  | { type: 'ALL' }
-  | { type: 'ORGANIZATION'; organizationId: string };
+  { type: 'ALL' } | { type: 'ORGANIZATION'; organizationId: string };
 
 export function resolveProjectAccessScope(
   currentUser?: AuthenticatedUser,
