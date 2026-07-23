@@ -9,6 +9,7 @@
  */
 
 export const PERMISSIONS = {
+  PROJECT_CREATE: 'project:create',
   PROJECT_VIEW: 'project:view',
   PROJECT_EDIT: 'project:edit',
   PROJECT_DELETE: 'project:delete',
@@ -39,6 +40,11 @@ export interface PermissionDef {
 }
 
 export const PERMISSION_CATALOG: PermissionDef[] = [
+  {
+    code: PERMISSIONS.PROJECT_CREATE,
+    description: 'Create a project within the organization',
+    category: 'project',
+  },
   {
     code: PERMISSIONS.PROJECT_VIEW,
     description: 'View a project',
@@ -168,6 +174,7 @@ export const ROLE_CATALOG: RoleDef[] = [
     description: 'Manage company users, projects, catalogs, and settings',
     scope: 'ORGANIZATION',
     permissions: [
+      P.PROJECT_CREATE,
       P.PROJECT_VIEW,
       P.PROJECT_EDIT,
       P.PROJECT_DELETE,

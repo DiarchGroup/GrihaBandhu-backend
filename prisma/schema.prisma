@@ -166,6 +166,7 @@ model projects {
   site_activity_logs site_activity_logs[]
   site_cameras       site_cameras[]
   user_project_roles user_project_roles[]
+  project_invitations project_invitations[]
   audit_logs         audit_logs[]
 
   @@index([organization_id])
@@ -265,6 +266,7 @@ model roles {
   role_permissions   role_permissions[]
   user_org_roles     user_org_roles[]
   user_project_roles user_project_roles[]
+  project_invitations project_invitations[]
 }
 
 model permissions {
@@ -322,6 +324,26 @@ model user_project_roles {
   @@index([user_id, project_id])
   @@index([project_id, role_id])
   @@index([role_id])
+}
+
+// Bridges a WorkOS organization invitation to the project it was sent for —
+// WorkOS invitations carry no project concept, so this is the only place
+// that intent is recorded between "invite sent" and "invite accepted".
+model project_invitations {
+  id              String    @id
+  email           String
+  organization_id String
+  project_id      String
+  role_id         String
+  invited_by      String
+  created_at      DateTime  @default(now())
+  resolved_at     DateTime?
+
+  projects projects @relation(fields: [project_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  roles    roles    @relation(fields: [role_id], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([email, project_id])
+  @@index([email, organization_id])
 }
 
 model permission_overrides {
