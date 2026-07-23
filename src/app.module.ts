@@ -25,6 +25,7 @@ import { LiveMonitorModule } from './modules/live-monitor/live-monitor.module';
 import { MaterialsModule } from './modules/materials/materials.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { PaymentsModule } from './modules/payments/payments.module';
+import { ProjectMembersModule } from './modules/project-members/project-members.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { UsersModule } from './modules/users/users.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
@@ -50,6 +51,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     ContactModule,
     FranchiseModule,
     ProjectsModule,
+    ProjectMembersModule,
     MaterialsModule,
     BoqModule,
     DesignsModule,
