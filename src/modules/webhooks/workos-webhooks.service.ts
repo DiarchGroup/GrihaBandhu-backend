@@ -4,6 +4,7 @@ import { SignatureVerificationException } from '@workos-inc/node';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { WorkosService } from '../../infrastructure/workos/workos.service';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { ProjectsService } from '../projects/projects.service';
 import { UsersService } from '../users/users.service';
 
 @Injectable()
@@ -13,6 +14,7 @@ export class WorkosWebhooksService {
     private readonly configService: ConfigService,
     private readonly usersService: UsersService,
     private readonly organizationsService: OrganizationsService,
+    private readonly projectsService: ProjectsService,
     private readonly auditLogService: AuditLogService,
   ) {}
 
@@ -64,8 +66,23 @@ export class WorkosWebhooksService {
       case 'organization.deleted':
         await this.organizationsService.removeByIdIfExists(event.data.id);
         break;
-      case 'invitation.created':
       case 'invitation.accepted':
+        await this.auditLogService.record({
+          organizationId: event.data.organizationId ?? undefined,
+          action: event.event,
+          resourceType: 'invitation',
+          resourceId: event.data.id,
+          afterJson: event.data,
+        });
+        if (event.data.organizationId && event.data.acceptedUserId) {
+          await this.projectsService.resolvePendingInvitationsForEmail(
+            event.data.email,
+            event.data.organizationId,
+            event.data.acceptedUserId,
+          );
+        }
+        break;
+      case 'invitation.created':
       case 'invitation.revoked':
       case 'invitation.resent':
         await this.auditLogService.record({

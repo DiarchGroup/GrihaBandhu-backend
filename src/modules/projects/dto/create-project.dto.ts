@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsEmail,
   IsInt,
   IsOptional,
   IsString,
@@ -9,16 +10,19 @@ import {
 } from 'class-validator';
 
 export class CreateProjectDto {
-  @ApiPropertyOptional({ example: 'org_123' })
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
-  organizationId?: string;
-
   @ApiProperty({ example: 'Rohan Sharma' })
   @IsString()
   @MinLength(1)
   customerName: string;
+
+  @ApiProperty({ example: 'rahul@example.com' })
+  @IsEmail()
+  clientEmail: string;
+
+  @ApiProperty({ example: 'user_01H8Z9M7XQKR3F4T2N5W6V7Y8X' })
+  @IsString()
+  @MinLength(1)
+  projectManagerUserId: string;
 
   @ApiProperty({ example: 'Villa Construction - Phase 1' })
   @IsString()

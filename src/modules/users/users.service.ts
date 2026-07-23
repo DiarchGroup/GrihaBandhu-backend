@@ -100,4 +100,15 @@ export class UsersService {
   async removeByIdIfExists(id: string): Promise<void> {
     await this.prisma.users.deleteMany({ where: { id } });
   }
+
+  // Insert-if-missing only — unlike upsertFromWorkos, never overwrites an
+  // existing row's name. Used when a caller only needs the FK satisfied
+  // (e.g. before granting a project role to a user whose own user.created
+  // webhook may not have landed yet) and has no reliable name to write.
+  async ensureShadowRow(data: { id: string; email: string }): Promise<void> {
+    await this.prisma.users.createMany({
+      data: [{ id: data.id, email: data.email, name: null }],
+      skipDuplicates: true,
+    });
+  }
 }
