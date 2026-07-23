@@ -14,9 +14,9 @@ import { RequireProjectPermission } from '../../common/decorators/project-permis
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { requireOrganizationId } from '../../common/utils/require-organization-id';
+import { EffectiveAccessResolver } from '../../infrastructure/authorization/effective-access-resolver.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
-import { ProjectRoleResolver } from '../../infrastructure/authorization/project-role-resolver.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
 import { ProjectsService } from './projects.service';
@@ -27,7 +27,7 @@ export class ProjectsController {
   constructor(
     private readonly projectsService: ProjectsService,
     private readonly projectAccessResolver: ProjectAccessResolver,
-    private readonly projectRoleResolver: ProjectRoleResolver,
+    private readonly effectiveAccessResolver: EffectiveAccessResolver,
   ) {}
 
   @RequireOrgPermission(PERMISSIONS.PROJECT_CREATE)
@@ -65,17 +65,16 @@ export class ProjectsController {
   @RequireProjectPermission(PERMISSIONS.PROJECT_VIEW)
   @Get(':projectId/me')
   @ApiOperation({
-    summary: "Get the caller's role(s) and permissions on a project",
+    summary: "Get the caller's effective identity and access on a project",
   })
   async getMyRole(
     @Param('projectId') projectId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
-    const [roles, permissions] = await Promise.all([
-      this.projectRoleResolver.resolveRoles(currentUser!.id, projectId),
-      this.projectRoleResolver.resolvePermissions(currentUser!.id, projectId),
-    ]);
-    return { roles, permissions };
+    return this.effectiveAccessResolver.getEffectiveAccess(
+      currentUser!,
+      projectId,
+    );
   }
 
   @RequireProjectPermission(PERMISSIONS.PROJECT_EDIT)
