@@ -1,10 +1,18 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  NotFoundException,
+  Param,
+  Post,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireOrgPermission } from '../../common/decorators/org-permissions.decorator';
 import { RequirePlatformAdmin } from '../../common/decorators/platform-admin.decorator';
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { requireOrganizationId } from '../../common/utils/require-organization-id';
 import { SendInvitationDto } from './dto/send-invitation.dto';
 import { OrganizationsService } from './organizations.service';
 
@@ -12,6 +20,18 @@ import { OrganizationsService } from './organizations.service';
 @Controller('organizations')
 export class OrganizationsController {
   constructor(private readonly organizationsService: OrganizationsService) {}
+
+  @Get('me')
+  @ApiOperation({ summary: "Get the caller's own organization" })
+  async getMyOrganization(@CurrentUser() currentUser?: AuthenticatedUser) {
+    const organizationId = requireOrganizationId(currentUser);
+    const organization =
+      await this.organizationsService.findById(organizationId);
+    if (!organization) {
+      throw new NotFoundException('Organization not found');
+    }
+    return organization;
+  }
 
   @RequirePlatformAdmin()
   @Get()
