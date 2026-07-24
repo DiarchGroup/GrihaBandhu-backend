@@ -33,6 +33,10 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+        env:
+          # Prisma loads its config during postinstall client generation but
+          # does not connect to the database. Keep this scoped to installation.
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/grihabandhu
 
       - name: Verify repository
         run: pnpm verify
