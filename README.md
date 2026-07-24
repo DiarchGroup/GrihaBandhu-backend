@@ -64,17 +64,19 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full layout, layer re
 
 ## Scripts
 
-| Script | Purpose |
-|---|---|
-| `pnpm start:dev` | Run with hot reload |
-| `pnpm build` | Compile to `dist/` |
-| `pnpm start:prod` | Run compiled build |
-| `pnpm lint` / `pnpm format` | ESLint (with fix) / Prettier |
-| `pnpm test` / `pnpm test:e2e` / `pnpm test:cov` | Jest tests |
-| `pnpm prisma:generate` | Regenerate Prisma client after schema changes |
-| `pnpm prisma:migrate --name <desc>` | Create + apply a dev migration |
-| `pnpm prisma:seed` | Seed the database (idempotent) |
-| `pnpm prisma:studio` | Browse the DB in a GUI |
+| Script                                          | Purpose                                            |
+| ----------------------------------------------- | -------------------------------------------------- |
+| `pnpm start:dev`                                | Run with hot reload                                |
+| `pnpm build`                                    | Compile to `dist/`                                 |
+| `pnpm start:prod`                               | Run compiled build                                 |
+| `pnpm lint` / `pnpm format`                     | ESLint (with fix) / Prettier                       |
+| `pnpm test` / `pnpm test:e2e` / `pnpm test:cov` | Jest tests                                         |
+| `pnpm check:harness`                            | Validate documentation and architecture invariants |
+| `pnpm verify`                                   | Run the same non-mutating quality gate used by CI  |
+| `pnpm prisma:generate`                          | Regenerate Prisma client after schema changes      |
+| `pnpm prisma:migrate --name <desc>`             | Create + apply a dev migration                     |
+| `pnpm prisma:seed`                              | Seed the database (idempotent)                     |
+| `pnpm prisma:studio`                            | Browse the DB in a GUI                             |
 
 ## Environment Variables
 
@@ -85,7 +87,7 @@ Adding a variable requires touching **four** places: the Joi schema, `src/config
 ## Contributing
 
 - Branch from `main` (`feat/...`, `fix/...`, `chore/...`), keep PRs small.
-- Before pushing: `pnpm lint && pnpm format && pnpm build && pnpm test`.
+- Before pushing: run `pnpm verify`.
 - Schema changes must include their migration files; new env vars must update all four config touchpoints.
 - Full workflow, principles, and the do-not-do list: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §7–§9.
 
