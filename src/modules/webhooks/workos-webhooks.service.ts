@@ -45,7 +45,10 @@ export class WorkosWebhooksService {
           email: event.data.email,
           name:
             event.data.name ??
-            ([event.data.firstName, event.data.lastName].filter(Boolean).join(' ') || null),
+            ([event.data.firstName, event.data.lastName]
+              .filter(Boolean)
+              .join(' ') ||
+              null),
         });
         break;
       case 'user.deleted':

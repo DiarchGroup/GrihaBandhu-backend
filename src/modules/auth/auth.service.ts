@@ -60,7 +60,10 @@ export class AuthService {
 
     const resolvedName =
       authResult.user.name ??
-      ([authResult.user.firstName, authResult.user.lastName].filter(Boolean).join(' ') || null);
+      ([authResult.user.firstName, authResult.user.lastName]
+        .filter(Boolean)
+        .join(' ') ||
+        null);
 
     // Lazy upsert fallback: keep the local shadow rows in sync even if the
     // WorkOS webhooks for this user/organization haven't been delivered yet.
@@ -86,7 +89,7 @@ export class AuthService {
     };
   }
 
-  register(registerDto: RegisterDto) {
+  register(_registerDto: RegisterDto) {
     throw new NotImplementedException('Register is not implemented yet');
   }
 
