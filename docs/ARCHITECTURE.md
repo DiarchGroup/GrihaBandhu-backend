@@ -6,19 +6,19 @@ This document explains how the codebase is structured, the principles behind tha
 
 ## 1. Tech Stack
 
-| Concern | Choice | Notes |
-|---|---|---|
-| Runtime | Node.js (v24) | |
-| Framework | NestJS 11 (Express adapter) | |
-| Language | TypeScript 5 | Strict typing expected |
-| Database | PostgreSQL | |
-| ORM | Prisma **7** | `@prisma/adapter-pg` driver adapter; CLI configured via `prisma.config.ts` |
-| Config | `@nestjs/config` + Joi | Env validated at boot |
-| API Docs | `@nestjs/swagger` (OpenAPI) | Served at `/api/docs` |
-| HTTP logging | morgan (`dev` format) | |
-| Package manager | pnpm | Do not use npm/yarn |
-| Lint / Format | ESLint + Prettier | |
-| Tests | Jest + Supertest | |
+| Concern         | Choice                      | Notes                                                                      |
+| --------------- | --------------------------- | -------------------------------------------------------------------------- |
+| Runtime         | Node.js (v24)               |                                                                            |
+| Framework       | NestJS 11 (Express adapter) |                                                                            |
+| Language        | TypeScript 5                | Strict typing expected                                                     |
+| Database        | PostgreSQL                  |                                                                            |
+| ORM             | Prisma **7**                | `@prisma/adapter-pg` driver adapter; CLI configured via `prisma.config.ts` |
+| Config          | `@nestjs/config` + Joi      | Env validated at boot                                                      |
+| API Docs        | `@nestjs/swagger` (OpenAPI) | Served at `/api/docs`                                                      |
+| HTTP logging    | morgan (`dev` format)       |                                                                            |
+| Package manager | pnpm                        | Do not use npm/yarn                                                        |
+| Lint / Format   | ESLint + Prettier           |                                                                            |
+| Tests           | Jest + Supertest            |                                                                            |
 
 ---
 
@@ -55,10 +55,10 @@ This document explains how the codebase is structured, the principles behind tha
 │   │
 │   └── modules/                   # Feature modules — the business logic of the app
 │       ├── health/                # GET /health (no service; static response)
-│       ├── auth/                  # Authentication: identity, tokens, login/register
+│       ├── auth/                  # WorkOS AuthKit login, callback, session, logout
 │       │   ├── guards/            # AuthGuard ("who are you?")
 │       │   ├── decorators/        # @Public() (opt out of authentication)
-│       │   └── dto/               # (endpoints are stubs, 501 for now)
+│       │   └── dto/               # Auth request DTOs (direct register is a stub)
 │       └── users/                 # Full CRUD example — use as the template
 │           ├── users.module.ts
 │           ├── users.controller.ts
@@ -89,7 +89,7 @@ export class AppModule {}
 
 **DTOs** — the shape of data crossing the HTTP boundary, decorated with `@ApiProperty` for Swagger. Update DTOs derive from create DTOs via `PartialType(CreateXDto)` (imported from `@nestjs/swagger`, so derived docs stay correct).
 
-**`common/`** — guards, decorators, enums, interfaces, and (later) pipes, filters, interceptors. Anything here must be usable by *any* module and contain zero business logic. **`common/` must never import from `modules/`** — dependencies point inward only. That is why the `AuthenticatedUser` interface lives here (both `AuthGuard` and `RolesGuard` need it) even though `AuthGuard` itself lives in the auth module.
+**`common/`** — guards, decorators, enums, interfaces, and (later) pipes, filters, interceptors. Anything here must be usable by _any_ module and contain zero business logic. **`common/` must never import from `modules/`** — dependencies point inward only. That is why the `AuthenticatedUser` interface lives here (both `AuthGuard` and `RolesGuard` need it) even though `AuthGuard` itself lives in the auth module.
 
 **`infrastructure/`** — wrappers around external systems. Prisma today; Redis, S3, mail, etc. belong here later, each as its own module.
 
@@ -103,7 +103,7 @@ Every request flows through this pipeline; know it when debugging:
 HTTP request
   → morgan (access log)
   → routing
-  → Guards (when applied: AuthGuard first, then RolesGuard)
+  → Global guards (AuthGuard, organization RBAC, project RBAC)
   → DTO binding (@Body/@Param)
   → Controller (delegates)
   → Service (business rules + Prisma queries)
@@ -116,17 +116,17 @@ HTTP request
 ```
 Request
   ↓
-AuthGuard (modules/auth)          "Who are you?"
+AuthGuard (modules/auth)          "Who are you?" (WorkOS sealed session)
   ↓  attaches request.user = { id, email, roles }
-RolesGuard (common)               "Are you allowed?"
+Organization/Project guards       "Are you allowed?"
   ↓
 Controller
 ```
 
-- **The auth module owns authentication**: JWT verification, login, register, refresh tokens, OAuth, user identity — `AuthGuard` and the `@Public()` decorator live in `modules/auth/`.
+- **The auth module owns authentication**: WorkOS AuthKit login, callback, sealed-session verification, logout, and user identity — `AuthGuard` and the `@Public()` decorator live in `modules/auth/`.
 - **`common/` owns authorization**: role checking, permission checking, generic access control — `RolesGuard`, `@Roles()`, and the `Role` enum live in `common/`.
-- `AuthGuard` answers *who are you* — it validates the bearer token (currently a stub that accepts any token) and attaches `request.user` (`AuthenticatedUser`).
-- `RolesGuard` answers *are you allowed* — it reads `@Roles(...)` metadata via `Reflector` and compares against `request.user.roles`. 401 = not authenticated; 403 = authenticated but not permitted.
+- `AuthGuard` answers _who are you_ — it authenticates the sealed WorkOS session and attaches `request.user` (`AuthenticatedUser`).
+- The organization and project RBAC guards answer _are you allowed_ from permission metadata and the caller's organization/project roles. `RolesGuard` remains available for coarse platform roles. 401 = not authenticated; 403 = authenticated but not permitted.
 - `@Public()` marks a route as exempt from `AuthGuard`.
 - Guard order matters: `RolesGuard` depends on the user that `AuthGuard` attaches.
 
@@ -165,12 +165,12 @@ const db = this.config.get<DatabaseConfig>('database');
 
 Day-to-day commands:
 
-| Command | What it does |
-|---|---|
-| `pnpm prisma:generate` | Regenerates the typed client after any schema change |
-| `pnpm prisma:migrate --name <desc>` | Creates + applies a migration in dev |
-| `pnpm prisma:seed` | Runs `prisma/seed.ts` |
-| `pnpm prisma:studio` | GUI to browse the database |
+| Command                             | What it does                                         |
+| ----------------------------------- | ---------------------------------------------------- |
+| `pnpm prisma:generate`              | Regenerates the typed client after any schema change |
+| `pnpm prisma:migrate --name <desc>` | Creates + applies a migration in dev                 |
+| `pnpm prisma:seed`                  | Runs `prisma/seed.ts`                                |
+| `pnpm prisma:studio`                | GUI to browse the database                           |
 
 Rules:
 
@@ -223,9 +223,9 @@ Copy the shape of `src/modules/users/`:
 2. Keep commits small and message them conventionally: `feat(users): add pagination`, `fix(auth): reject empty bearer token`.
 3. Before pushing, all of these must pass locally:
    ```bash
-   pnpm lint && pnpm format && pnpm build && pnpm test
+   pnpm verify
    ```
-4. Open a PR against `main`. Describe *what* and *why*; screenshots of Swagger for new endpoints are appreciated.
+4. Open a PR against `main`. Describe _what_ and _why_; screenshots of Swagger for new endpoints are appreciated.
 5. PRs that change the data model must include the migration files.
 6. PRs that add env vars must touch all four places (schema, config, `.env`, `.env.example`) — reviewers should reject otherwise.
 
@@ -254,7 +254,7 @@ Copy the shape of `src/modules/users/`:
 - ❌ **Do not add a repository layer.** We evaluated it and removed it — services use Prisma directly. Don't reintroduce it piecemeal.
 - ❌ **Do not import `@prisma/client` directly.** The client is generated to `src/generated/prisma` — import `PrismaClient` and model types from `../../generated/prisma/client` (adjust the relative path). Do not commit or hand-edit anything under `src/generated/`.
 - ❌ **Do not put the datasource `url` back in `schema.prisma`.** In Prisma 7 the database URL lives in `prisma.config.ts` (CLI) and the `PrismaPg` adapter in `prisma.service.ts` (runtime).
-- ❌ **Do not move `@prisma/client` to `devDependencies`.** It is a runtime dependency; production installs would crash. (The `prisma` CLI *is* a devDependency — that's correct.)
+- ❌ **Do not move `@prisma/client` to `devDependencies`.** It is a runtime dependency; production installs would crash. (The `prisma` CLI _is_ a devDependency — that's correct.)
 - ❌ **Do not commit `.env`** or any file containing real credentials. If a secret leaks into git history, rotate it — deleting the commit is not enough.
 - ❌ **Do not edit or delete existing migration files.** Create a new migration to change the schema.
 - ❌ **Do not put business logic in guards, decorators, or anything under `common/`.**
@@ -269,11 +269,19 @@ Copy the shape of `src/modules/users/`:
 
 ---
 
-## 10. Current Status / Known Stubs
+## 10. Current Status / Known Gaps
 
-- `AuthService.login/register` throw `501 Not Implemented` — real hashing + JWT issuance pending.
-- `AuthGuard` accepts **any** non-empty bearer token and attaches a dummy user. It exists to establish the pattern; it provides no security yet. Guards are not yet registered globally.
-- `User.role` is not yet a database field; the `Role` enum lives only in code.
-- No CI pipeline yet — the pre-push checklist in §7 is manual for now.
+- WorkOS AuthKit login, callback, sealed-session authentication, logout, and
+  webhook synchronization are implemented. The direct `register` endpoint still
+  returns `501`; account creation should use AuthKit until that endpoint is
+  removed or implemented.
+- Authentication, organization RBAC, project RBAC, validation, and exception
+  shaping are registered globally in `AppModule`.
+- Fine-grained roles and permissions are persisted in Prisma. The code-level
+  `Role` enum remains for coarse role comparisons.
+- CI runs the repository's non-mutating `pnpm verify` gate. Coverage of business
+  services and authenticated/tenant-isolation e2e journeys remains limited; see
+  [the quality scorecard](QUALITY_SCORE.md) and
+  [technical debt tracker](exec-plans/tech-debt-tracker.md).
 
 When you pick up one of these, update this document in the same PR.

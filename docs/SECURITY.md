@@ -1,0 +1,34 @@
+# Security Invariants
+
+## Identity and Authorization
+
+- WorkOS AuthKit is the identity source. `AuthGuard` validates the sealed session
+  and attaches the authenticated user.
+- Global organization and project RBAC guards enforce permission decorators.
+- Only explicitly public routes use `@Public()`.
+- `401` means no valid identity; `403` means an authenticated identity lacks
+  permission.
+
+## Tenant Isolation
+
+- Derive organization identity from `AuthenticatedUser`.
+- Do not accept organization ownership from a request body as authoritative.
+- Scope every organization-owned read, update, and delete in the database
+  query, rather than fetching broadly and checking afterward.
+- Return not found for a resource outside the caller's tenant unless an endpoint
+  intentionally requires a different disclosure policy.
+
+## Input, Secrets, and External Boundaries
+
+- DTO validation uses whitelist, reject-unknown, and transform globally.
+- Environment values are declared in Joi and accessed through namespaced config.
+- Secrets stay in environment storage; `.env.example` contains placeholders.
+- Verify webhook signatures before parsing an event as trusted.
+- Never log credentials, sealed sessions, authorization headers, or webhook
+  secrets.
+
+## Verification Expectations
+
+Security-sensitive changes need negative tests: unauthenticated, insufficient
+permission, cross-tenant identifiers, invalid payloads, and replay/duplicate
+delivery where relevant. Run `pnpm verify` before handoff.

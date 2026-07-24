@@ -89,7 +89,7 @@ export class AuthService {
     };
   }
 
-  register(registerDto: RegisterDto) {
+  register(_registerDto: RegisterDto) {
     throw new NotImplementedException('Register is not implemented yet');
   }
 
