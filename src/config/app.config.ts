@@ -1,9 +1,36 @@
 import { registerAs } from '@nestjs/config';
 
+function parseUrlList(value?: string): string[] {
+  return (value ?? '')
+    .split(',')
+    .map((url) => url.trim())
+    .filter((url) => url.length > 0);
+}
+
+function selectDefaultFrontendUrl(
+  frontendUrls: string[],
+  nodeEnv: string,
+): string {
+  if (frontendUrls.length === 0) {
+    return nodeEnv === 'production'
+      ? 'https://www.grihabandhu.com'
+      : 'http://localhost:3001';
+  }
+
+  if (nodeEnv === 'production') {
+    return (
+      frontendUrls.find((url) => !url.includes('localhost')) ?? frontendUrls[0]
+    );
+  }
+
+  return frontendUrls.find((url) => url.includes('localhost')) ?? frontendUrls[0];
+}
+
 export interface AppConfig {
   nodeEnv: string;
   port: number;
   frontendUrls: string[];
+  defaultFrontendUrl: string;
 }
 
 export interface DatabaseConfig {
@@ -24,14 +51,17 @@ export interface WorkosConfig {
   cookiePassword: string;
 }
 
-export const appConfig = registerAs('app', (): AppConfig => ({
-  nodeEnv: process.env.NODE_ENV ?? 'development',
-  port: parseInt(process.env.PORT ?? '3000', 10),
-  frontendUrls: (process.env.FRONTEND_URLS ?? '')
-    .split(',')
-    .map((url) => url.trim())
-    .filter((url) => url.length > 0),
-}));
+export const appConfig = registerAs('app', (): AppConfig => {
+  const nodeEnv = process.env.NODE_ENV ?? 'development';
+  const frontendUrls = parseUrlList(process.env.FRONTEND_URLS);
+
+  return {
+    nodeEnv,
+    port: parseInt(process.env.PORT ?? '3000', 10),
+    frontendUrls,
+    defaultFrontendUrl: selectDefaultFrontendUrl(frontendUrls, nodeEnv),
+  };
+});
 
 export const databaseConfig = registerAs('database', (): DatabaseConfig => ({
   host: process.env.DATABASE_HOST ?? 'localhost',
@@ -57,10 +87,18 @@ export const openaiConfig = registerAs('openai', (): OpenAiConfig => ({
   imageModel: process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2',
 }));
 
-export const workosConfig = registerAs('workos', (): WorkosConfig => ({
-  apiKey: process.env.WORKOS_API_KEY ?? '',
-  clientId: process.env.WORKOS_CLIENT_ID ?? '',
-  webhookSecret: process.env.WORKOS_WEBHOOK_SECRET ?? '',
-  redirectUri: process.env.WORKOS_REDIRECT_URI ?? '',
-  cookiePassword: process.env.WORKOS_COOKIE_PASSWORD ?? '',
-}));
+export const workosConfig = registerAs('workos', (): WorkosConfig => {
+  const nodeEnv = process.env.NODE_ENV ?? 'development';
+
+  return {
+    apiKey: process.env.WORKOS_API_KEY ?? '',
+    clientId: process.env.WORKOS_CLIENT_ID ?? '',
+    webhookSecret: process.env.WORKOS_WEBHOOK_SECRET ?? '',
+    redirectUri:
+      process.env.WORKOS_REDIRECT_URI ??
+      (nodeEnv === 'production'
+        ? 'https://www.grihabandhu.com/callback'
+        : 'http://localhost:3000/callback'),
+    cookiePassword: process.env.WORKOS_COOKIE_PASSWORD ?? '',
+  };
+});

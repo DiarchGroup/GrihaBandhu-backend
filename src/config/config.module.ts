@@ -8,11 +8,17 @@ import {
 } from './app.config';
 import { validationSchema } from './validation.schema';
 
+const envFilePath = ['.env'];
+const modeEnvFile = `.env.${process.env.NODE_ENV ?? 'development'}`;
+if (modeEnvFile !== '.env') {
+  envFilePath.push(modeEnvFile);
+}
+
 @Module({
   imports: [
     NestConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '.env',
+      envFilePath,
       load: [appConfig, databaseConfig, openaiConfig, workosConfig],
       validationSchema,
       validationOptions: {

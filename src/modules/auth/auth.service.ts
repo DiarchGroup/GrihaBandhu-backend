@@ -9,6 +9,12 @@ import { WorkosService } from '../../infrastructure/workos/workos.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
+import {
+  encodeAuthModeState,
+  normalizeAuthMode,
+  resolveWorkosRedirectUri,
+  type AuthMode,
+} from './auth-mode';
 
 interface WorkosRequestError {
   status: number;
@@ -34,10 +40,19 @@ export class AuthService {
     private readonly organizationsService: OrganizationsService,
   ) {}
 
-  getAuthorizationUrl(): string {
+  getAuthorizationUrl(mode?: AuthMode | string): string {
+    const authMode = normalizeAuthMode(mode);
+    const productionRedirectUri = this.configService.getOrThrow<string>(
+      'workos.redirectUri',
+    );
+    const signingSecret = this.configService.getOrThrow<string>(
+      'workos.cookiePassword',
+    );
+
     return this.workos.userManagement.getAuthorizationUrl({
       provider: 'authkit',
-      redirectUri: this.configService.getOrThrow<string>('workos.redirectUri'),
+      redirectUri: resolveWorkosRedirectUri(authMode, productionRedirectUri),
+      state: encodeAuthModeState(authMode, signingSecret),
     });
   }
 

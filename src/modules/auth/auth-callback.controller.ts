@@ -1,7 +1,11 @@
-import { Controller, Get, Query, Res } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
+import {
+  extractAuthModeFromState,
+  resolveFrontendUrl,
+} from './auth-mode';
 import { Public } from './decorators/public.decorator';
 import { AuthService } from './auth.service';
 
@@ -15,7 +19,11 @@ export class AuthCallbackController {
 
   @Public()
   @Get('callback')
-  async callback(@Query('code') code: string, @Res() res: Response) {
+  async callback(
+    @Query('code') code: string,
+    @Query('state') state: string | undefined,
+    @Res() res: Response,
+  ) {
     const { sealedSession } = await this.authService.handleCallback(code);
 
     res.cookie('wos_session', sealedSession, {
@@ -25,15 +33,23 @@ export class AuthCallbackController {
       path: '/',
     });
 
+    const signingSecret = this.configService.getOrThrow<string>(
+      'workos.cookiePassword',
+    );
+    const authMode = extractAuthModeFromState(state, signingSecret);
+    if (!authMode) {
+      throw new BadRequestException('Invalid OAuth state');
+    }
+
+    const frontendUrls =
+      this.configService.get<string[]>('app.frontendUrls') ?? [];
+    const frontendUrl = resolveFrontendUrl(frontendUrls, authMode);
+
     // This whole flow is a real browser navigation, start to finish (WorkOS
     // redirects the browser here directly) — so the response has to be
     // another redirect, sending the user on to the actual app. Returning
     // JSON here would just leave the browser sitting on raw data instead of
     // landing anywhere useful.
-    const [frontendUrl] = this.configService.get<string[]>(
-      'app.frontendUrls',
-      [],
-    );
     res.redirect(302, frontendUrl ?? '/');
   }
 }

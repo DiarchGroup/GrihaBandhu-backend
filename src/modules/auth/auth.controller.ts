@@ -4,12 +4,13 @@ import {
   Get,
   HttpCode,
   Post,
-  Redirect,
+  Query,
   Req,
   Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
+import { normalizeAuthMode } from './auth-mode';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { extractSessionCookie } from '../../common/utils/extract-session-cookie';
@@ -25,10 +26,10 @@ export class AuthController {
 
   @Public()
   @Get('login')
-  @Redirect()
   @ApiOperation({ summary: 'Redirect to the WorkOS-hosted login page' })
-  login() {
-    return { url: this.authService.getAuthorizationUrl() };
+  login(@Query('mode') mode: string | undefined, @Res() res: Response) {
+    const authMode = normalizeAuthMode(mode);
+    res.redirect(302, this.authService.getAuthorizationUrl(authMode));
   }
 
   @Public()
