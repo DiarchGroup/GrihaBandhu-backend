@@ -3,6 +3,7 @@ import { ConfigModule as NestConfigModule } from '@nestjs/config';
 import {
   appConfig,
   databaseConfig,
+  envFilePath,
   openaiConfig,
   workosConfig,
 } from './app.config';
@@ -12,7 +13,7 @@ import { validationSchema } from './validation.schema';
   imports: [
     NestConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '.env',
+      envFilePath,
       load: [appConfig, databaseConfig, openaiConfig, workosConfig],
       validationSchema,
       validationOptions: {

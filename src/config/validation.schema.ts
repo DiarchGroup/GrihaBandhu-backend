@@ -5,7 +5,7 @@ export const validationSchema = Joi.object({
     .valid('development', 'production', 'test')
     .default('development'),
   PORT: Joi.number().port().default(3000),
-  FRONTEND_URLS: Joi.string().required(),
+  FRONTEND_URLS: Joi.string().allow('').default('http://localhost:3001'),
 
   DATABASE_HOST: Joi.string().default('localhost'),
   DATABASE_PORT: Joi.number().port().default(5432),
@@ -25,6 +25,9 @@ export const validationSchema = Joi.object({
   WORKOS_API_KEY: Joi.string().required(),
   WORKOS_CLIENT_ID: Joi.string().required(),
   WORKOS_WEBHOOK_SECRET: Joi.string().required(),
-  WORKOS_REDIRECT_URI: Joi.string().uri().required(),
+  WORKOS_REDIRECT_URI: Joi.string()
+    .uri()
+    .allow('')
+    .default('http://localhost:3000/callback'),
   WORKOS_COOKIE_PASSWORD: Joi.string().min(32).required(),
 });
