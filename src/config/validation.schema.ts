@@ -25,6 +25,9 @@ export const validationSchema = Joi.object({
   WORKOS_API_KEY: Joi.string().required(),
   WORKOS_CLIENT_ID: Joi.string().required(),
   WORKOS_WEBHOOK_SECRET: Joi.string().required(),
-  WORKOS_REDIRECT_URI: Joi.string().uri().allow('').default('http://localhost:3000/callback'),
+  WORKOS_REDIRECT_URI: Joi.string()
+    .uri()
+    .allow('')
+    .default('http://localhost:3000/callback'),
   WORKOS_COOKIE_PASSWORD: Joi.string().min(32).required(),
 });

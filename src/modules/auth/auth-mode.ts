@@ -9,7 +9,10 @@ export function normalizeAuthMode(mode?: string | null): AuthMode {
   return mode === 'development' ? 'development' : 'production';
 }
 
-export function encodeAuthModeState(mode: AuthMode, signingSecret: string): string {
+export function encodeAuthModeState(
+  mode: AuthMode,
+  signingSecret: string,
+): string {
   const randomToken = randomBytes(16).toString('hex');
   const payload = `${randomToken}:${mode}`;
   const encodedPayload = Buffer.from(payload, 'utf8').toString('base64url');
@@ -91,7 +94,10 @@ export function resolveFrontendUrl(
   mode: AuthMode,
 ): string {
   if (mode === 'development') {
-    return frontendUrls.find((url) => url.includes('localhost')) ?? 'http://localhost:3001';
+    return (
+      frontendUrls.find((url) => url.includes('localhost')) ??
+      'http://localhost:3001'
+    );
   }
 
   return (

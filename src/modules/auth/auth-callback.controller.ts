@@ -1,11 +1,14 @@
-import { BadRequestException, Controller, Get, Query, Res } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Response } from 'express';
-import {
-  extractAuthModeFromState,
-  resolveFrontendUrl,
-} from './auth-mode';
+import { extractAuthModeFromState, resolveFrontendUrl } from './auth-mode';
 import { Public } from './decorators/public.decorator';
 import { AuthService } from './auth.service';
 

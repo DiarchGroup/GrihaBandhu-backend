@@ -40,11 +40,10 @@ export class AuthService {
     private readonly organizationsService: OrganizationsService,
   ) {}
 
-  getAuthorizationUrl(mode?: AuthMode | string): string {
+  getAuthorizationUrl(mode?: AuthMode): string {
     const authMode = normalizeAuthMode(mode);
-    const productionRedirectUri = this.configService.getOrThrow<string>(
-      'workos.redirectUri',
-    );
+    const productionRedirectUri =
+      this.configService.getOrThrow<string>('workos.redirectUri');
     const signingSecret = this.configService.getOrThrow<string>(
       'workos.cookiePassword',
     );

@@ -31,7 +31,9 @@ function selectDefaultFrontendUrl(
     );
   }
 
-  return frontendUrls.find((url) => url.includes('localhost')) ?? frontendUrls[0];
+  return (
+    frontendUrls.find((url) => url.includes('localhost')) ?? frontendUrls[0]
+  );
 }
 
 export interface AppConfig {
