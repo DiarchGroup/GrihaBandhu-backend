@@ -28,7 +28,7 @@ jobs:
       - name: Deploy application
         run: |
           ssh ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} << 'EOF'
-          set -e
+            set -e
 
             cd /home/ubuntu/GrihaBandhu-backend
 
@@ -36,7 +36,6 @@ jobs:
             git checkout main
             git pull origin main
 
-            corepack enable
             pnpm install --frozen-lockfile
 
             pnpm run build
