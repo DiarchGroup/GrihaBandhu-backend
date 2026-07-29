@@ -1,5 +1,13 @@
 import { registerAs } from '@nestjs/config';
 
+const envFilePath = ['.env'];
+const modeEnvFile = `.env.${process.env.NODE_ENV ?? 'development'}`;
+if (modeEnvFile !== '.env') {
+  envFilePath.push(modeEnvFile);
+}
+
+export { envFilePath };
+
 function parseUrlList(value?: string): string[] {
   return (value ?? '')
     .split(',')
