@@ -7,6 +7,7 @@ import { ConfigService } from '@nestjs/config';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { WorkosService } from '../../infrastructure/workos/workos.service';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { ProjectsService } from '../projects/projects.service';
 import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import {
@@ -38,6 +39,7 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly usersService: UsersService,
     private readonly organizationsService: OrganizationsService,
+    private readonly projectsService: ProjectsService,
   ) {}
 
   getAuthorizationUrl(mode?: AuthMode): string {
@@ -96,6 +98,20 @@ export class AuthService {
         id: organization.id,
         name: organization.name,
       });
+
+      // Lazy-sync fallback: the invitation.accepted webhook is the primary
+      // path for turning an accepted project invitation into a project role,
+      // but webhook delivery isn't guaranteed (missed subscription, dropped
+      // event, or a race with the DB transaction that creates the
+      // project_invitations row). Re-running it here, on every login, is
+      // safe and idempotent — see resolvePendingInvitationsForEmail's
+      // claim-based race handling.
+      await this.projectsService.resolvePendingInvitationsForEmail(
+        authResult.user.email,
+        authResult.organizationId,
+        authResult.user.id,
+        'login.lazy_sync',
+      );
     }
 
     return {

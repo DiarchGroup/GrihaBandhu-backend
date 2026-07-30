@@ -44,8 +44,11 @@ export class ProjectsController {
     return this.projectsService.create(dto, organizationId, currentUser?.id);
   }
 
+  @RequireOrgPermission(PERMISSIONS.PROJECT_CREATE)
   @Get()
-  @ApiOperation({ summary: "List projects in the caller's organization" })
+  @ApiOperation({
+    summary: "List projects in the caller's organization (Organization Admin)",
+  })
   findAll(@CurrentUser() currentUser?: AuthenticatedUser) {
     const organizationId = requireOrganizationId(currentUser);
     return this.projectsService.findAllForOrganization(organizationId);
