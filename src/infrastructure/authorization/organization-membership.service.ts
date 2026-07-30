@@ -1,8 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { WorkosService } from '../workos/workos.service';
 
 @Injectable()
 export class OrganizationMembershipService {
+  private readonly logger = new Logger(OrganizationMembershipService.name);
+
   constructor(private readonly workos: WorkosService) {}
 
   async isActiveMember(
@@ -44,16 +46,22 @@ export class OrganizationMembershipService {
       organizationId,
       email,
     });
-    const hasPendingInvitation = invitations.data.some(
+    const pendingInvitation = invitations.data.find(
       (invitation) => invitation.state === 'pending',
     );
-    if (hasPendingInvitation) {
+    if (pendingInvitation) {
+      this.logger.log(
+        `skipped invite for ${email} in org ${organizationId}: pending invitation already exists (id=${pendingInvitation.id})`,
+      );
       return;
     }
-    await this.workos.userManagement.sendInvitation({
+    const invitation = await this.workos.userManagement.sendInvitation({
       email,
       organizationId,
       inviterUserId,
     });
+    this.logger.log(
+      `sent invite for ${email} in org ${organizationId} (invitation id=${invitation.id}, state=${invitation.state})`,
+    );
   }
 }

@@ -148,14 +148,22 @@ export class ProjectsService {
     return created;
   }
 
-  // Called from the invitation.accepted webhook once WorkOS confirms the
-  // invitee has joined the org. Resolves every project this email was
-  // invited to (there can be more than one, per project_invitations'
-  // (email, project_id) uniqueness) and grants each pending role.
+  // Primary trigger is the invitation.accepted webhook, once WorkOS confirms
+  // the invitee has joined the org. It's also called as a lazy-sync fallback
+  // from the login callback, in case that webhook was never delivered — so
+  // this must tolerate being invoked twice (concurrently or not) for the same
+  // invitation without granting a duplicate role.
+  //
+  // Race safety: each invitation is claimed via an `UPDATE ... WHERE
+  // resolved_at IS NULL` inside its own transaction before the role is
+  // created. Postgres serializes concurrent UPDATEs on the same row, so only
+  // one caller's update can match `resolved_at IS NULL`; the other sees 0
+  // rows affected and skips — no lock statement or unique constraint needed.
   async resolvePendingInvitationsForEmail(
     email: string,
     organizationId: string,
     workosUserId: string,
+    source: string = 'invitation.accepted',
   ): Promise<void> {
     const pending = await this.prisma.project_invitations.findMany({
       where: { email, organization_id: organizationId, resolved_at: null },
@@ -170,7 +178,16 @@ export class ProjectsService {
     await this.usersService.ensureShadowRow({ id: workosUserId, email });
 
     for (const invitation of pending) {
-      await this.prisma.$transaction(async (tx) => {
+      const claimed = await this.prisma.$transaction(async (tx) => {
+        const result = await tx.project_invitations.updateMany({
+          where: { id: invitation.id, resolved_at: null },
+          data: { resolved_at: new Date() },
+        });
+        if (result.count === 0) {
+          // Another concurrent call (webhook vs. lazy-sync, or a webhook
+          // redelivery) already claimed this invitation — skip it.
+          return false;
+        }
         await tx.user_project_roles.create({
           data: {
             id: `upr_${randomUUID()}`,
@@ -180,11 +197,12 @@ export class ProjectsService {
             created_by: invitation.invited_by,
           },
         });
-        await tx.project_invitations.update({
-          where: { id: invitation.id },
-          data: { resolved_at: new Date() },
-        });
+        return true;
       });
+
+      if (!claimed) {
+        continue;
+      }
 
       await this.auditLogService.record({
         actorUserId: invitation.invited_by,
@@ -196,7 +214,7 @@ export class ProjectsService {
         afterJson: {
           userId: workosUserId,
           roleId: invitation.role_id,
-          via: 'invitation.accepted',
+          via: source,
         },
       });
     }
