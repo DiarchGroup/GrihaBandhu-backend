@@ -54,6 +54,15 @@ export class ProjectsController {
     return this.projectsService.findAllForOrganization(organizationId);
   }
 
+  @Get('mine')
+  @ApiOperation({
+    summary:
+      "List the caller's own projects (no organization permission required — this is how a caller with no organization yet finds out they have no project)",
+  })
+  findMine(@CurrentUser() currentUser?: AuthenticatedUser) {
+    return this.projectsService.findMineForUser(currentUser!.id);
+  }
+
   @RequireProjectPermission(PERMISSIONS.PROJECT_VIEW)
   @Get(':projectId')
   @ApiOperation({ summary: 'Get a project by id' })

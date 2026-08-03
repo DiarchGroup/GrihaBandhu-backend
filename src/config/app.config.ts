@@ -59,6 +59,7 @@ export interface WorkosConfig {
   webhookSecret: string;
   redirectUri: string;
   cookiePassword: string;
+  demoOrganizationId: string;
 }
 
 export const appConfig = registerAs('app', (): AppConfig => {
@@ -110,5 +111,6 @@ export const workosConfig = registerAs('workos', (): WorkosConfig => {
         ? 'https://www.grihabandhu.com/callback'
         : 'http://localhost:3000/callback'),
     cookiePassword: process.env.WORKOS_COOKIE_PASSWORD ?? '',
+    demoOrganizationId: process.env.WORKOS_DEMO_ORGANIZATION_ID ?? '',
   };
 });
