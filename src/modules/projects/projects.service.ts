@@ -148,6 +148,78 @@ export class ProjectsService {
     return created;
   }
 
+  // Demo Project onboarding's project-creation path — a separate method from
+  // create() above rather than a branch inside it, because the shape is
+  // genuinely different (one self-service user, no project manager, no
+  // separate client invite, no budget input) and create() is what every
+  // organization-admin-driven project already depends on. Still the single
+  // choke point for granting CLIENT_HOMEOWNER, per the invariant documented
+  // in ProjectMembersService (that role is deliberately excluded from the
+  // roles ProjectMembersService can assign).
+  async createDemoProject(
+    userId: string,
+    organizationId: string,
+    projectName: string,
+    location: string,
+    phone: string,
+  ): Promise<projects> {
+    const user = await this.usersService.findOne(userId);
+    const customerName = user.name ?? user.email;
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const project = await tx.projects.create({
+        data: {
+          id: `project_${randomUUID()}`,
+          organization_id: organizationId,
+          customer_name: customerName,
+          project_name: projectName,
+          location,
+          progress_percent: 0,
+          days_on_site: 0,
+          days_remaining: 0,
+          amount_paid_inr: 0,
+          total_budget_inr: 0,
+          last_updated_at: new Date().toISOString(),
+          alert_text: '',
+        },
+      });
+
+      await tx.user_project_roles.create({
+        data: {
+          id: `upr_${randomUUID()}`,
+          user_id: userId,
+          project_id: project.id,
+          role_id: ROLES.CLIENT_HOMEOWNER,
+          created_by: userId,
+        },
+      });
+
+      await tx.users.update({ where: { id: userId }, data: { phone } });
+
+      return project;
+    });
+
+    await this.auditLogService.record({
+      actorUserId: userId,
+      organizationId,
+      action: 'project.demo.create',
+      resourceType: 'projects',
+      resourceId: created.id,
+      afterJson: created,
+    });
+    await this.auditLogService.record({
+      actorUserId: userId,
+      organizationId,
+      projectId: created.id,
+      action: 'project.member.add',
+      resourceType: 'user_project_roles',
+      resourceId: userId,
+      afterJson: { userId, roleId: ROLES.CLIENT_HOMEOWNER },
+    });
+
+    return created;
+  }
+
   // Primary trigger is the invitation.accepted webhook, once WorkOS confirms
   // the invitee has joined the org. It's also called as a lazy-sync fallback
   // from the login callback, in case that webhook was never delivered — so
@@ -226,6 +298,17 @@ export class ProjectsService {
   findAllForOrganization(organizationId: string): Promise<projects[]> {
     return this.prisma.projects.findMany({
       where: { organization_id: organizationId },
+    });
+  }
+
+  // Scoped by user_id only (not organization_id) — deliberately: this is how
+  // a caller with no organization yet (e.g. before Demo Project onboarding)
+  // finds out they have no project at all.
+  findMineForUser(userId: string): Promise<projects[]> {
+    return this.prisma.projects.findMany({
+      where: {
+        user_project_roles: { some: { user_id: userId, revoked_at: null } },
+      },
     });
   }
 

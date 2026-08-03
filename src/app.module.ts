@@ -10,6 +10,7 @@ import { AiModule } from './infrastructure/ai/ai.module';
 import { AuditLogModule } from './infrastructure/audit/audit-log.module';
 import { AuthorizationModule } from './infrastructure/authorization/authorization.module';
 import { PrismaModule } from './infrastructure/prisma/prisma.module';
+import { OtpModule } from './infrastructure/otp/otp.module';
 import { TenancyModule } from './infrastructure/tenancy/tenancy.module';
 import { WorkosModule } from './infrastructure/workos/workos.module';
 import { AiPlannerModule } from './modules/ai-planner/ai-planner.module';
@@ -21,6 +22,7 @@ import { HealthModule } from './modules/health/health.module';
 import { BoqModule } from './modules/boq/boq.module';
 import { DesignsModule } from './modules/designs/designs.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { DemoProjectsModule } from './modules/demo-projects/demo-projects.module';
 import { LiveMonitorModule } from './modules/live-monitor/live-monitor.module';
 import { MaterialsModule } from './modules/materials/materials.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
@@ -43,6 +45,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     AuthorizationModule,
     AuditLogModule,
     AiModule,
+    OtpModule,
     HealthModule,
     AuthModule,
     UsersModule,
@@ -51,6 +54,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     ContactModule,
     FranchiseModule,
     ProjectsModule,
+    DemoProjectsModule,
     ProjectMembersModule,
     MaterialsModule,
     BoqModule,

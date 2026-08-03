@@ -34,6 +34,22 @@ export class OrganizationMembershipService {
     return isMember ? user.id : null;
   }
 
+  // Direct, invite-free membership (unlike ensureInvited below) — used by
+  // Demo Project onboarding, where phone verification already established
+  // trust and there's no separate person to send an email invite to.
+  async ensureActiveMembership(
+    userId: string,
+    organizationId: string,
+  ): Promise<void> {
+    if (await this.isActiveMember(userId, organizationId)) {
+      return;
+    }
+    await this.workos.userManagement.createOrganizationMembership({
+      organizationId,
+      userId,
+    });
+  }
+
   // Avoids sending a duplicate invitation email to the same not-yet-onboarded
   // address for a second project — WorkOS invitations are org-scoped, so one
   // pending invitation already covers every project they've been added to.

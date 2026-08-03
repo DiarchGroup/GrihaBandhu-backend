@@ -381,6 +381,7 @@ model users {
   id         String   @id
   email      String   @unique
   name       String?
+  phone      String?
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
 
@@ -389,4 +390,28 @@ model users {
   permission_overrides permission_overrides[]
   platform_admins      platform_admins?
   audit_logs           audit_logs[]
+  otp_verifications    otp_verifications[]
+}
+
+// Bridges a phone-verification request to whichever OtpProvider handled it
+// (see src/infrastructure/otp/) — the provider owns the actual code and its
+// delivery; this only tracks who asked, for what purpose, and whether the
+// verification has already been consumed by its one intended side effect.
+// `purpose` is a plain string (not an enum) so a future purpose needs no
+// migration, matching how status/category columns already work elsewhere
+// in this schema (e.g. payment_intents.status).
+model otp_verifications {
+  id                       String    @id
+  user_id                  String
+  phone                    String
+  purpose                  String
+  provider_verification_id String
+  project_name             String?
+  location                 String?
+  consumed_at              DateTime?
+  created_at               DateTime  @default(now())
+
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([user_id, phone, purpose])
 }

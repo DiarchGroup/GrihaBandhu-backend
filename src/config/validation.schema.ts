@@ -30,4 +30,5 @@ export const validationSchema = Joi.object({
     .allow('')
     .default('http://localhost:3000/callback'),
   WORKOS_COOKIE_PASSWORD: Joi.string().min(32).required(),
+  WORKOS_DEMO_ORGANIZATION_ID: Joi.string().required(),
 });
