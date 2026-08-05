@@ -13,7 +13,7 @@ use the `/api/v1` prefix unless noted.
 | Projects                | `/projects`                           | `src/modules/projects/`                                                 | Implemented with tenant and permission controls                                                                        |
 | Demo Project onboarding | `/projects/demo/*`, `/projects/mine`  | `src/modules/demo-projects/`, `src/infrastructure/otp/`                 | Implemented; OTP delivery is a stub (logs the code, refuses to run in production) until a real `OtpProvider` is chosen |
 | Project operations      | `/projects/:projectId/*`              | `boq`, `designs`, `payments`, `live-monitor`, `dashboard`, `ai-planner` | Implemented modules; verify individual service behavior                                                                |
-| Materials               | `/materials`                          | `src/modules/materials/`                                                | Implemented                                                                                                            |
+| Materials               | `/materials`                          | `src/modules/materials/`                                                | Implemented; tenant-scoped catalog, reads open to members, CRUD requires `material:manage`                             |
 | Public intake           | `/contact`, `/franchise/applications` | `contact`, `franchise`                                                  | Implemented, public                                                                                                    |
 
 For request/response schemas, authorization decorators, and exact status codes,

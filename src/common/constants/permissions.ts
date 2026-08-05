@@ -29,6 +29,7 @@ export const PERMISSIONS = {
   DOCUMENT_APPROVE: 'document:approve',
   AUDIT_VIEW: 'audit:view',
   USER_MANAGE: 'user:manage',
+  MATERIAL_MANAGE: 'material:manage',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -140,6 +141,11 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     description: 'Manage users and role assignments',
     category: 'user',
   },
+  {
+    code: PERMISSIONS.MATERIAL_MANAGE,
+    description: 'Manage the organization material catalog',
+    category: 'material',
+  },
 ];
 
 // Prisma's generated RoleScope enum type is a union of these string literals,
@@ -194,6 +200,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.INVITATIONS_SEND,
       P.USER_MANAGE,
       P.AUDIT_VIEW,
+      P.MATERIAL_MANAGE,
     ],
   },
   {
