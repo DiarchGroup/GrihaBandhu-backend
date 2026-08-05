@@ -8,9 +8,9 @@ import { ConfigService } from '@nestjs/config';
 import { LocalDiskStorage } from './local-disk.storage';
 
 async function drain(stream: Readable): Promise<Buffer> {
-  const chunks: Buffer[] = [];
+  const chunks: Uint8Array[] = [];
   for await (const chunk of stream) {
-    chunks.push(Buffer.from(chunk));
+    chunks.push(chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk)));
   }
   // Fully-consumed file streams can still keep Jest open until destroyed.
   stream.destroy();
