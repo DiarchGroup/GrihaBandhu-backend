@@ -49,9 +49,13 @@ This document explains how the codebase is structured, the principles behind tha
 │   │   └── interfaces/            # AuthenticatedUser (shared shape of request.user)
 │   │
 │   ├── infrastructure/            # Technical integrations (DB, queues, mail, ...)
-│   │   └── prisma/
-│   │       ├── prisma.module.ts   # @Global() — registered once in AppModule
-│   │       └── prisma.service.ts  # extends PrismaClient; connects/disconnects with lifecycle
+│   │   ├── prisma/
+│   │   │   ├── prisma.module.ts   # @Global() — registered once in AppModule
+│   │   │   └── prisma.service.ts  # extends PrismaClient; connects/disconnects with lifecycle
+│   │   └── storage/               # Binary artifact store (planner drawings)
+│   │       ├── object-storage.interface.ts # ObjectStorage + OBJECT_STORAGE token
+│   │       ├── local-disk.storage.ts       # local filesystem under STORAGE_LOCAL_ROOT
+│   │       └── storage.module.ts           # @Global() — swap the impl here for S3
 │   │
 │   └── modules/                   # Feature modules — the business logic of the app
 │       ├── health/                # GET /health (no service; static response)

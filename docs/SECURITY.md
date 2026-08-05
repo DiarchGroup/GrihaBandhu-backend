@@ -25,6 +25,18 @@
 - Return not found for a resource outside the caller's tenant unless an endpoint
   intentionally requires a different disclosure policy.
 
+## Stored Binary Artifacts
+
+- Generated files are served only through authenticated, project-scoped routes.
+  There is no static file directory and no public bucket.
+- Resolve a file's owner from its own database row, then scope that owner through
+  the same project access helper as any other read.
+- An unknown identifier, a file belonging to another project, and a project
+  outside the caller's scope all answer not found, so identifiers stay
+  unenumerable and existence is never disclosed.
+- Storage keys are built by the application, never taken from a request; the
+  storage layer still rejects traversal-unsafe keys as defence in depth.
+
 ## Input, Secrets, and External Boundaries
 
 - DTO validation uses whitelist, reject-unknown, and transform globally.

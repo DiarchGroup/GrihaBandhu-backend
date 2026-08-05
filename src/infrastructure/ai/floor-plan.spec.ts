@@ -45,4 +45,43 @@ describe('floor-plan pure logic', () => {
     expect(prompt).toContain('Electrical Layout');
     expect(prompt).not.toMatch(/^-\s*$/m); // no bare empty bullets
   });
+
+  it('locks rooms to this floor and forbids unlisted specials', () => {
+    const prompt = buildPrompt({
+      plotWidth: 30,
+      plotDepth: 40,
+      unit: 'ft',
+      facing: 'east',
+      floorLabel: 'Ground floor',
+      drawingType: 'floor-plan',
+      bedrooms: 3,
+      bathrooms: 2,
+      kitchenStyle: 'open',
+      rooms: ['Living room', 'Kitchen'],
+      layoutLock:
+        'Rooms on THIS floor only: Living room, Kitchen. Do NOT draw rooms that belong on other floors (First floor).',
+    });
+    expect(prompt).toContain('Living room, Kitchen');
+    expect(prompt).toContain('LAYOUT LOCK');
+    expect(prompt).toMatch(/No rooms that are not listed for this floor/i);
+  });
+
+  it('requires wall fidelity when editing from a reference floor plan', () => {
+    const prompt = buildPrompt({
+      plotWidth: 30,
+      plotDepth: 40,
+      unit: 'ft',
+      facing: 'east',
+      floorLabel: 'Ground floor',
+      drawingType: 'electrical',
+      bedrooms: 3,
+      bathrooms: 2,
+      kitchenStyle: 'open',
+      rooms: ['Living room', 'Kitchen'],
+      fromReference: true,
+    });
+    expect(prompt).toMatch(/REFERENCE IMAGE RULES/i);
+    expect(prompt).toMatch(/EXACT same exterior walls/i);
+    expect(prompt).toMatch(/Do NOT redesign/i);
+  });
 });

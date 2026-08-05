@@ -49,6 +49,9 @@ lerna-debug.log*
 .temp
 .tmp
 
+# local object storage (STORAGE_LOCAL_ROOT default)
+/var
+
 # Runtime data
 pids
 *.pid

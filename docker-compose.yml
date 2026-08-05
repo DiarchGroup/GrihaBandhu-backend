@@ -52,8 +52,16 @@ services:
       WORKOS_WEBHOOK_SECRET: ${WORKOS_WEBHOOK_SECRET}
       WORKOS_REDIRECT_URI: ${WORKOS_REDIRECT_URI}
       WORKOS_COOKIE_PASSWORD: ${WORKOS_COOKIE_PASSWORD}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-5.4-mini}
+      OPENAI_IMAGE_MODEL: ${OPENAI_IMAGE_MODEL:-gpt-image-1}
+      # Must point at the volume below, not the ./var default, or drawings are
+      # written into the container's writable layer and lost on replacement.
+      STORAGE_LOCAL_ROOT: ${STORAGE_LOCAL_ROOT:-/app/var/storage}
     ports:
       - '${PORT:-3000}:3000'
+    volumes:
+      - grihabandhu_storage:/app/var/storage
     logging:
       driver: json-file
       options:
@@ -62,3 +70,4 @@ services:
 
 volumes:
   grihabandhu_postgres_data:
+  grihabandhu_storage:
