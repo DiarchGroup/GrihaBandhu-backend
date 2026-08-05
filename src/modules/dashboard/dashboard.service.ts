@@ -29,7 +29,16 @@ export class DashboardService {
         this.prisma.site_cameras.count({
           where: { project_id: projectId, status: 'online' },
         }),
-        this.prisma.materials.count(),
+        // Catalog is tenant-scoped; NULL organization_id rows are the shared
+        // platform defaults every organization can see.
+        this.prisma.materials.count({
+          where: {
+            OR: [
+              { organization_id: project.organization_id },
+              { organization_id: null },
+            ],
+          },
+        }),
       ]);
 
     // No hardcoded "today report" or labor-count figures here — the old

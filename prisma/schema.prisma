@@ -65,14 +65,18 @@ model franchise_applications {
 }
 
 model materials {
-  id          String      @id
-  name        String
-  category    String
-  unit        String
-  rate_inr    Int
-  selected    Int         @default(0)
-  description String      @default("")
-  boq_lines   boq_lines[]
+  id              String         @id
+  organization_id String?
+  name            String
+  category        String
+  unit            String
+  rate_inr        Int
+  selected        Int            @default(0)
+  description     String         @default("")
+  boq_lines       boq_lines[]
+  organizations   organizations? @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([organization_id, category])
 }
 
 model milestones {
@@ -179,6 +183,7 @@ model organizations {
   updated_at DateTime     @updatedAt
   projects   projects[]
   audit_logs audit_logs[]
+  materials  materials[]
 }
 
 model audit_logs {

@@ -8,6 +8,13 @@
 - Only explicitly public routes use `@Public()`.
 - `401` means no valid identity; `403` means an authenticated identity lacks
   permission.
+- Enforcement reads `roles`/`permissions` off the WorkOS session, not the local
+  `permissions` table. `src/common/constants/permissions.ts` and `prisma/seed.ts`
+  are the local catalog only, so a new permission code must also be provisioned
+  on the matching WorkOS role or every guarded route returns `403`.
+- An absent `organizationId` is a normal state (a user mid-onboarding), not a
+  wildcard. Never let a missing tenant widen a query; widen only on an explicit
+  `isPlatformAdmin`.
 
 ## Tenant Isolation
 
