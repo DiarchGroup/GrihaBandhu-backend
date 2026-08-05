@@ -2,19 +2,18 @@ import { randomUUID } from 'node:crypto';
 import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
+import { Readable } from 'node:stream';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LocalDiskStorage } from './local-disk.storage';
 
-async function drain(stream: NodeJS.ReadableStream): Promise<Buffer> {
+async function drain(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) {
     chunks.push(Buffer.from(chunk));
   }
-  // Node read streams can keep the process alive until destroyed.
-  if ('destroy' in stream && typeof stream.destroy === 'function') {
-    stream.destroy();
-  }
+  // Fully-consumed file streams can still keep Jest open until destroyed.
+  stream.destroy();
   return Buffer.concat(chunks);
 }
 
