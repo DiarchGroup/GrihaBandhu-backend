@@ -1,7 +1,4 @@
-import {
-  allocateRoomsToFloors,
-  layoutLockFor,
-} from './floor-room-allocator';
+import { allocateRoomsToFloors, layoutLockFor } from './floor-room-allocator';
 
 describe('allocateRoomsToFloors', () => {
   it('puts gym and home theatre on exactly one floor each (not every floor)', () => {
@@ -20,9 +17,7 @@ describe('allocateRoomsToFloors', () => {
     const ground = floors.find((f) => f.label === 'Ground floor')!;
     const first = floors.find((f) => f.label === 'First floor')!;
 
-    const gymFloors = floors.filter((f) =>
-      f.rooms.some((r) => /gym/i.test(r)),
-    );
+    const gymFloors = floors.filter((f) => f.rooms.some((r) => /gym/i.test(r)));
     const theatreFloors = floors.filter((f) =>
       f.rooms.some((r) => /theatre|theater/i.test(r)),
     );
@@ -73,10 +68,10 @@ describe('allocateRoomsToFloors', () => {
       features: [],
     });
 
-    expect(floors[0]!.rooms).toEqual(
+    expect(floors[0].rooms).toEqual(
       expect.arrayContaining(['Living', 'Kitchen']),
     );
-    expect(floors[1]!.rooms).toEqual(
+    expect(floors[1].rooms).toEqual(
       expect.arrayContaining(['Master bedroom', 'Gym']),
     );
     // Missing special placed once.
@@ -98,7 +93,7 @@ describe('allocateRoomsToFloors', () => {
       specials: ['gym'],
       features: [],
     });
-    const first = floors[1]!;
+    const first = floors[1];
     const lock = layoutLockFor(
       first,
       floors.map((f) => f.label),

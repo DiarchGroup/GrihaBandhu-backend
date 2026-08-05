@@ -3,9 +3,7 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { Role } from '../../common/enums/role.enum';
 import { resolveProjectAccessScope } from './project-access-scope';
 
-function user(
-  overrides: Partial<AuthenticatedUser> = {},
-): AuthenticatedUser {
+function user(overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUser {
   return {
     id: 'user_1',
     email: 'u@example.com',
@@ -19,9 +17,9 @@ function user(
 
 describe('resolveProjectAccessScope', () => {
   it('gives platform admins ALL', () => {
-    expect(
-      resolveProjectAccessScope(user({ isPlatformAdmin: true })),
-    ).toEqual({ type: 'ALL' });
+    expect(resolveProjectAccessScope(user({ isPlatformAdmin: true }))).toEqual({
+      type: 'ALL',
+    });
   });
 
   it('scopes org members to their organization and carries userId', () => {

@@ -87,7 +87,7 @@ export function allocateRoomsToFloors(input: AllocateInput): AllocatedFloor[] {
   );
 
   // Ground floor core always present (unless the only floor is a roof label).
-  const ground = floors[0]!;
+  const ground = floors[0];
   if (!isRoofLabel(ground.label)) {
     ground.rooms.push(
       'Living room',
@@ -110,7 +110,7 @@ export function allocateRoomsToFloors(input: AllocateInput): AllocatedFloor[] {
         ground.rooms.push(name);
         return;
       }
-      const dest = targets[i % targets.length]!;
+      const dest = targets[i % targets.length];
       dest.rooms.push(name);
     });
   }
@@ -121,8 +121,7 @@ export function allocateRoomsToFloors(input: AllocateInput): AllocatedFloor[] {
   }
   const bathCount = Math.max(0, input.bathrooms - 1);
   for (let i = 0; i < bathCount; i++) {
-    const dest =
-      floors[Math.min(i + 1, n - 1)] ?? ground;
+    const dest = floors[Math.min(i + 1, n - 1)] ?? ground;
     if (!dest.rooms.some((r) => /bath/i.test(r))) {
       dest.rooms.push(i === 0 ? 'Master bathroom' : `Bathroom ${i + 1}`);
     }
@@ -137,7 +136,7 @@ export function allocateRoomsToFloors(input: AllocateInput): AllocatedFloor[] {
       continue; // finishes — mentioned in house notes, not as rooms
     }
     if (/terrace garden|terrace/.test(f)) {
-      const roof = floors.find((x) => isRoofLabel(x.label)) ?? floors[n - 1]!;
+      const roof = floors.find((x) => isRoofLabel(x.label)) ?? floors[n - 1];
       pushUnique(roof.rooms, 'Terrace garden');
     } else if (/covered parking|parking/.test(f)) {
       pushUnique(ground.rooms, 'Covered parking');
@@ -162,7 +161,7 @@ function placeMissingSpecials(
     );
     if (already) continue;
     const idx = specialFloorIndex(name, n);
-    pushUnique(floors[idx]!.rooms, capitalizeWords(name));
+    pushUnique(floors[idx].rooms, capitalizeWords(name));
   }
 }
 
@@ -189,7 +188,10 @@ function capitalizeWords(s: string): string {
 }
 
 /** Compact layout lock string shared by every drawing of a floor. */
-export function layoutLockFor(floor: AllocatedFloor, houseFloors: string[]): string {
+export function layoutLockFor(
+  floor: AllocatedFloor,
+  houseFloors: string[],
+): string {
   const others = houseFloors.filter((l) => l !== floor.label);
   const onlyHere = floor.rooms.length
     ? `Rooms on THIS floor only: ${floor.rooms.join(', ')}.`

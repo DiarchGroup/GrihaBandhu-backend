@@ -1,17 +1,22 @@
+import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { DesignsService } from './designs.service';
 
-function serviceWith(prisma: any) {
+function serviceWith(prisma: Partial<Record<string, unknown>>) {
   const projectAccessResolver = {
     getAccessibleProject: jest.fn().mockResolvedValue({
       id: 'proj_1',
       organization_id: 'org_1',
     }),
-  };
-  const auditLogService = { record: jest.fn() };
+  } as unknown as ProjectAccessResolver;
+  const auditLogService = {
+    record: jest.fn(),
+  } as unknown as AuditLogService;
   const service = new DesignsService(
-    prisma as any,
-    projectAccessResolver as any,
-    auditLogService as any,
+    prisma as unknown as PrismaService,
+    projectAccessResolver,
+    auditLogService,
   );
   return { service, projectAccessResolver };
 }
@@ -35,9 +40,11 @@ describe('DesignsService.getDesignsForProject', () => {
       },
       design_revisions: { count: jest.fn().mockResolvedValue(1) },
       planner_sessions: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'planner_1', created_at: '2026-08-05T10:00:00.000Z' },
-        ]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'planner_1', created_at: '2026-08-05T10:00:00.000Z' },
+          ]),
       },
       planner_images: {
         findMany: jest.fn().mockResolvedValue([
@@ -98,9 +105,11 @@ describe('DesignsService.getDesignsForProject', () => {
       },
       design_revisions: { count: jest.fn().mockResolvedValue(0) },
       planner_sessions: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'planner_chat', created_at: '2026-08-05T10:00:00.000Z' },
-        ]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'planner_chat', created_at: '2026-08-05T10:00:00.000Z' },
+          ]),
       },
       planner_images: {
         findMany: jest.fn().mockResolvedValue([]),

@@ -1,10 +1,14 @@
 import { NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAccessResolver } from './project-access-resolver.service';
 
-function prismaWith(findUnique: jest.Mock, findFirst: jest.Mock) {
+function prismaWith(
+  findUnique: jest.Mock,
+  findFirst: jest.Mock,
+): PrismaService {
   return {
     projects: { findUnique, findFirst },
-  } as any;
+  } as unknown as PrismaService;
 }
 
 describe('ProjectAccessResolver.getAccessibleProject', () => {
@@ -84,7 +88,10 @@ describe('ProjectAccessResolver.getAccessibleProject', () => {
 
   it('404s when nothing matches', async () => {
     const resolver = new ProjectAccessResolver(
-      prismaWith(jest.fn().mockResolvedValue(null), jest.fn().mockResolvedValue(null)),
+      prismaWith(
+        jest.fn().mockResolvedValue(null),
+        jest.fn().mockResolvedValue(null),
+      ),
     );
 
     await expect(
