@@ -316,3 +316,17 @@ export const ROLE_CATALOG: RoleDef[] = [
     ],
   },
 ];
+
+// Client onboarding only ever happens through project creation (see
+// ProjectsService.create) — role_client_homeowner is deliberately excluded
+// here so the project-members API can't be used to add a second "client" on
+// the side. role_org_admin is excluded because it's an organization-scoped
+// role, not something assignable per-project.
+export const PROJECT_ASSIGNABLE_ROLE_IDS: string[] = [
+  ROLES.PROJECT_MANAGER,
+  ROLES.SITE_SUPERVISOR,
+  ROLES.ARCHITECT_DESIGNER,
+  ROLES.ENGINEER_CONSULTANT,
+  ROLES.FINANCE_USER,
+  ROLES.READONLY_AUDITOR,
+];

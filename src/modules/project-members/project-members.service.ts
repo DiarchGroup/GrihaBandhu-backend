@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ROLES } from '../../common/constants/permissions';
+import { PROJECT_ASSIGNABLE_ROLE_IDS } from '../../common/constants/permissions';
 import { user_project_roles } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
@@ -13,18 +13,6 @@ import { ProjectAccessScope } from '../../infrastructure/authorization/project-a
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AddProjectMemberDto } from './dto/add-project-member.dto';
 import { UpdateProjectMemberDto } from './dto/update-project-member.dto';
-
-// Client onboarding only ever happens through project creation (see
-// ProjectsService.create) — role_client_homeowner is deliberately excluded
-// here so this API can't be used to add a second "client" on the side.
-const ASSIGNABLE_ROLE_IDS: string[] = [
-  ROLES.PROJECT_MANAGER,
-  ROLES.SITE_SUPERVISOR,
-  ROLES.ARCHITECT_DESIGNER,
-  ROLES.ENGINEER_CONSULTANT,
-  ROLES.FINANCE_USER,
-  ROLES.READONLY_AUDITOR,
-];
 
 @Injectable()
 export class ProjectMembersService {
@@ -189,9 +177,9 @@ export class ProjectMembersService {
   }
 
   private assertAssignableRole(roleId: string): void {
-    if (!ASSIGNABLE_ROLE_IDS.includes(roleId)) {
+    if (!PROJECT_ASSIGNABLE_ROLE_IDS.includes(roleId)) {
       throw new BadRequestException(
-        `roleId must be one of: ${ASSIGNABLE_ROLE_IDS.join(', ')}`,
+        `roleId must be one of: ${PROJECT_ASSIGNABLE_ROLE_IDS.join(', ')}`,
       );
     }
   }

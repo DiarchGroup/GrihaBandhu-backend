@@ -33,6 +33,20 @@ export class OrganizationsController {
     return organization;
   }
 
+  // WorkOS's own "users:manage" (plural) permission slug — distinct from
+  // PERMISSIONS.USER_MANAGE ('user:manage', singular), which only seeds the
+  // local project-scoped role_permissions table and is never provisioned in
+  // WorkOS. Org-level RequireOrgPermission checks read straight off the
+  // WorkOS session, so this must match WorkOS's slug exactly (see
+  // users.controller.ts's MANAGE_USERS_PERMISSION for the same constant).
+  @RequireOrgPermission('users:manage')
+  @Get('me/members')
+  @ApiOperation({ summary: "List the caller's organization's active members" })
+  listMyMembers(@CurrentUser() currentUser?: AuthenticatedUser) {
+    const organizationId = requireOrganizationId(currentUser);
+    return this.organizationsService.listActiveMembers(organizationId);
+  }
+
   @RequirePlatformAdmin()
   @Get()
   @ApiOperation({ summary: 'List all organizations (platform admin only)' })

@@ -29,6 +29,7 @@ import { OrganizationsModule } from './modules/organizations/organizations.modul
 import { PaymentsModule } from './modules/payments/payments.module';
 import { ProjectMembersModule } from './modules/project-members/project-members.module';
 import { ProjectsModule } from './modules/projects/projects.module';
+import { RolesModule } from './modules/roles/roles.module';
 import { UsersModule } from './modules/users/users.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
@@ -56,6 +57,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     ProjectsModule,
     DemoProjectsModule,
     ProjectMembersModule,
+    RolesModule,
     MaterialsModule,
     BoqModule,
     DesignsModule,
