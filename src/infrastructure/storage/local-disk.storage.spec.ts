@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
@@ -11,6 +11,10 @@ async function drain(stream: NodeJS.ReadableStream): Promise<Buffer> {
   for await (const chunk of stream) {
     chunks.push(Buffer.from(chunk));
   }
+  // Node read streams can keep the process alive until destroyed.
+  if ('destroy' in stream && typeof stream.destroy === 'function') {
+    stream.destroy();
+  }
   return Buffer.concat(chunks);
 }
 
@@ -19,7 +23,7 @@ describe('LocalDiskStorage', () => {
   let storage: LocalDiskStorage;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(tmpdir(), 'grb-storage-'));
+    root = await fsp.mkdtemp(path.join(tmpdir(), 'grb-storage-'));
     storage = new LocalDiskStorage({
       getOrThrow: () => root,
     } as unknown as ConfigService);
@@ -27,7 +31,7 @@ describe('LocalDiskStorage', () => {
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await fsp.rm(root, { recursive: true, force: true });
   });
 
   it('round-trips bytes and reports the byte count', async () => {
@@ -48,7 +52,7 @@ describe('LocalDiskStorage', () => {
   it('creates nested directories and leaves no temp file behind', async () => {
     await storage.put('planner/proj_1/sess_1/img.png', Buffer.from('x'));
 
-    const entries = await readdir(path.join(root, 'planner/proj_1/sess_1'));
+    const entries = await fsp.readdir(path.join(root, 'planner/proj_1/sess_1'));
     expect(entries).toEqual(['img.png']);
     expect(entries.some((name) => name.includes('.tmp-'))).toBe(false);
   });
@@ -101,21 +105,26 @@ describe('LocalDiskStorage', () => {
 
   it('does not read a file that a rejected key would have resolved to', async () => {
     const outside = path.join(root, '..', `grb-outside-${randomUUID()}`);
-    await writeFile(outside, 'secret');
+    await fsp.writeFile(outside, 'secret');
     try {
       await expect(
         storage.openRead(`../${path.basename(outside)}`),
       ).rejects.toBeInstanceOf(BadRequestException);
     } finally {
-      await rm(outside, { force: true });
+      await fsp.rm(outside, { force: true });
     }
   });
 
   // Must not throw: the app has to boot even when the data directory is
   // unusable, so the failure surfaces later as a 503 on generate instead.
+  // Point the root at a regular file so mkdir fails with ENOTDIR immediately
+  // (using /proc paths can hang on Linux CI).
   it('logs instead of throwing when the root is not writable', async () => {
+    const fileAsRoot = path.join(root, 'not-a-directory');
+    await fsp.writeFile(fileAsRoot, 'x');
+
     const unwritable = new LocalDiskStorage({
-      getOrThrow: () => '/proc/definitely-not-writable/grb',
+      getOrThrow: () => fileAsRoot,
     } as unknown as ConfigService);
 
     await expect(unwritable.onModuleInit()).resolves.toBeUndefined();
