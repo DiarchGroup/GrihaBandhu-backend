@@ -10,7 +10,9 @@ import { LocalDiskStorage } from './local-disk.storage';
 async function drain(stream: Readable): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
   for await (const chunk of stream) {
-    chunks.push(chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk)));
+    chunks.push(
+      chunk instanceof Uint8Array ? chunk : Buffer.from(String(chunk)),
+    );
   }
   // Fully-consumed file streams can still keep Jest open until destroyed.
   stream.destroy();
