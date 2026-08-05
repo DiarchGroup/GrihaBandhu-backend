@@ -16,6 +16,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
+import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { AiPlannerService } from './ai-planner.service';
@@ -24,17 +26,11 @@ import { PlannerChatDto } from './dto/planner-chat.dto';
 import { PlannerPreferencesDto } from './dto/planner-preferences.dto';
 
 @ApiTags('ai-planner')
+@RequireProjectPermission(PERMISSIONS.PROJECT_VIEW)
 @Controller('projects/:projectId/ai-planner')
 export class AiPlannerController {
   constructor(private readonly aiPlannerService: AiPlannerService) {}
 
-  // No @RequireProjectPermission here — the old repo only required an
-  // authenticated user (requireUser()) for both planner routes, with no
-  // permission check. Matching that exactly.
-  //
-  // The same applies to the read routes below: gating only the image route
-  // would let a user generate a plan they then cannot view. If planner
-  // permissions are wanted, all routes here change together.
   @Post('chat')
   @HttpCode(200)
   @ApiOperation({ summary: 'Send a message to the AI planner' })
