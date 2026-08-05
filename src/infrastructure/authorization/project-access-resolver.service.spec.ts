@@ -32,7 +32,7 @@ describe('ProjectAccessResolver.getAccessibleProject', () => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 
-  it('matches org id or membership for ORGANIZATION scope', async () => {
+  it('matches organization id for ORGANIZATION scope', async () => {
     const findUnique = jest.fn();
     const findFirst = jest.fn().mockResolvedValue(project);
     const resolver = new ProjectAccessResolver(
@@ -42,20 +42,12 @@ describe('ProjectAccessResolver.getAccessibleProject', () => {
     await resolver.getAccessibleProject('proj_1', {
       type: 'ORGANIZATION',
       organizationId: 'org_1',
-      userId: 'user_1',
     });
 
     expect(findFirst).toHaveBeenCalledWith({
       where: {
         id: 'proj_1',
-        OR: [
-          { organization_id: 'org_1' },
-          {
-            user_project_roles: {
-              some: { user_id: 'user_1', revoked_at: null },
-            },
-          },
-        ],
+        organization_id: 'org_1',
       },
     });
   });
@@ -75,13 +67,9 @@ describe('ProjectAccessResolver.getAccessibleProject', () => {
     expect(findFirst).toHaveBeenCalledWith({
       where: {
         id: 'proj_1',
-        OR: [
-          {
-            user_project_roles: {
-              some: { user_id: 'user_1', revoked_at: null },
-            },
-          },
-        ],
+        user_project_roles: {
+          some: { user_id: 'user_1', revoked_at: null },
+        },
       },
     });
   });

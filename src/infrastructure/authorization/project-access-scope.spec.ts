@@ -22,7 +22,7 @@ describe('resolveProjectAccessScope', () => {
     });
   });
 
-  it('scopes org members to their organization and carries userId', () => {
+  it('scopes org members to their organization', () => {
     expect(
       resolveProjectAccessScope(
         user({ organizationId: 'org_1', id: 'user_9' }),
@@ -30,7 +30,6 @@ describe('resolveProjectAccessScope', () => {
     ).toEqual({
       type: 'ORGANIZATION',
       organizationId: 'org_1',
-      userId: 'user_9',
     });
   });
 
