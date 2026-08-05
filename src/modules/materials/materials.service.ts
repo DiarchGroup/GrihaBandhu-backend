@@ -81,8 +81,11 @@ export class MaterialsService {
     actorUserId?: string,
   ): Promise<materials> {
     const before = await this.getOwnedOrThrow(id, organizationId);
+    // organization_id is repeated in the write, not just the lookup above: the
+    // tenant scope has to live in the statement that mutates, so a row that
+    // stops being ours between the two can only miss (P2025 -> 404).
     const updated = await this.prisma.materials.update({
-      where: { id },
+      where: { id, organization_id: organizationId },
       data: {
         name: dto.name,
         category: dto.category,
@@ -131,7 +134,9 @@ export class MaterialsService {
     // shapes the status code.
     let removed: materials;
     try {
-      removed = await this.prisma.materials.delete({ where: { id } });
+      removed = await this.prisma.materials.delete({
+        where: { id, organization_id: organizationId },
+      });
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
