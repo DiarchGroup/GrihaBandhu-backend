@@ -116,21 +116,54 @@ model payment_milestones {
   projects           projects          @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
+// No FK to planner_sessions yet: ADD CONSTRAINT fails on any pre-existing
+// orphan row in the shared database, and deleting production rows inside a
+// migration is not acceptable. Run the orphan check in
+// docs/exec-plans/tech-debt-tracker.md and add the relation once it returns 0.
 model planner_messages {
   id         String @id
   session_id String
   sender     String
   message    String
   created_at String
+
+  @@index([session_id])
 }
 
 model planner_sessions {
-  id               String   @id
+  id               String           @id
   project_id       String
   preferences_json String
   result_json      String
   created_at       String
-  projects         projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  planner_images   planner_images[]
+  projects         projects         @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+// One persisted drawing produced by the AI planner. The bytes live in
+// ObjectStorage under `storage_key`; this row is the only thing that maps an
+// opaque image id to them, and the sole source of truth for a plan's drawings
+// (result_json holds text fields only).
+//
+// No project_id column on purpose: authorization walks
+// imageId -> planner_sessions.project_id -> ProjectAccessResolver, which reuses
+// the existing scope helper instead of a denormalized column that can drift.
+model planner_images {
+  id               String           @id
+  session_id       String
+  floor            String
+  drawing_type     String
+  storage_key      String
+  content_type     String           @default("image/png")
+  bytes            Int
+  // created_at is a String to match the rest of the planner tables (ISO 8601).
+  created_at       String
+  // Preserves the provider's emission order; ISO created_at strings can tie
+  // within the same millisecond.
+  sort_order       Int              @default(0)
+  planner_sessions planner_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([session_id, sort_order])
 }
 
 model project_team {

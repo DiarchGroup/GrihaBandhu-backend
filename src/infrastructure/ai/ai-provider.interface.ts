@@ -37,6 +37,9 @@ export interface FloorPlanImage {
   // e.g. "Ground floor", "First floor".
   floor: string;
   drawingType: DrawingType;
+  // Raw PNG as base64. Provider-internal only: AiPlannerService writes these
+  // bytes to ObjectStorage and the HTTP layer returns URLs instead — see
+  // PlannerDrawing in src/modules/ai-planner/planner-response.types.ts.
   imageBase64: string;
 }
 

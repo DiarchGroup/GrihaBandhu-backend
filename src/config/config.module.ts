@@ -5,6 +5,7 @@ import {
   databaseConfig,
   envFilePath,
   openaiConfig,
+  storageConfig,
   workosConfig,
 } from './app.config';
 import { validationSchema } from './validation.schema';
@@ -14,7 +15,13 @@ import { validationSchema } from './validation.schema';
     NestConfigModule.forRoot({
       isGlobal: true,
       envFilePath,
-      load: [appConfig, databaseConfig, openaiConfig, workosConfig],
+      load: [
+        appConfig,
+        databaseConfig,
+        openaiConfig,
+        storageConfig,
+        workosConfig,
+      ],
       validationSchema,
       validationOptions: {
         allowUnknown: true,

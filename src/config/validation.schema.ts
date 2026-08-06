@@ -20,7 +20,12 @@ export const validationSchema = Joi.object({
   // AI planner is optional: without a key the app boots with a stub provider.
   OPENAI_API_KEY: Joi.string().allow('').default(''),
   OPENAI_CHAT_MODEL: Joi.string().default('gpt-5.4-mini'),
-  OPENAI_IMAGE_MODEL: Joi.string().default('gpt-image-1'),
+  OPENAI_IMAGE_MODEL: Joi.string().default('gpt-image-2'),
+
+  // Where generated planner drawings are written. Relative paths resolve
+  // against the process cwd; production should use an absolute path outside
+  // the deployed git checkout.
+  STORAGE_LOCAL_ROOT: Joi.string().default('./var/storage'),
 
   WORKOS_API_KEY: Joi.string().required(),
   WORKOS_CLIENT_ID: Joi.string().required(),

@@ -11,6 +11,7 @@ import { AuditLogModule } from './infrastructure/audit/audit-log.module';
 import { AuthorizationModule } from './infrastructure/authorization/authorization.module';
 import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { OtpModule } from './infrastructure/otp/otp.module';
+import { StorageModule } from './infrastructure/storage/storage.module';
 import { TenancyModule } from './infrastructure/tenancy/tenancy.module';
 import { WorkosModule } from './infrastructure/workos/workos.module';
 import { AiPlannerModule } from './modules/ai-planner/ai-planner.module';
@@ -46,6 +47,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     AuthorizationModule,
     AuditLogModule,
     AiModule,
+    StorageModule,
     OtpModule,
     HealthModule,
     AuthModule,
