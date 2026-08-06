@@ -21,9 +21,11 @@ const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9/_.-]*$/;
 export class LocalDiskStorage implements ObjectStorage, OnModuleInit {
   private readonly logger = new Logger(LocalDiskStorage.name);
   private readonly root: string;
+  private readonly isProduction: boolean;
 
   constructor(config: ConfigService) {
     this.root = config.getOrThrow<string>('storage.localRoot');
+    this.isProduction = config.get<string>('app.nodeEnv') === 'production';
   }
 
   // A read-only or missing data directory must not stop the app from booting —
@@ -38,6 +40,23 @@ export class LocalDiskStorage implements ObjectStorage, OnModuleInit {
         `Storage root ${this.root} is not writable — drawing generation will fail: ${
           error instanceof Error ? error.message : String(error)
         }`,
+      );
+    }
+
+    // Until an S3 driver exists this directory IS the durable store, so a
+    // checkout-relative root means every stored drawing is lost on the next
+    // re-provision or fresh clone, and cannot be shared once there is more
+    // than one instance. Logged rather than fatal: the app works fine today,
+    // it just quietly won't tomorrow, and refusing to boot would take down a
+    // running deployment over a config value that has always been this way.
+    if (
+      this.isProduction &&
+      !path.relative(process.cwd(), this.root).startsWith('..')
+    ) {
+      this.logger.error(
+        `Storage root ${this.root} is inside the working directory (${process.cwd()}). ` +
+          'Stored drawings will not survive a re-provision or fresh clone. Set ' +
+          'STORAGE_LOCAL_ROOT to an absolute path outside the deployed checkout.',
       );
     }
   }
