@@ -19,15 +19,20 @@ async function drain(stream: Readable): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+function makeStorage(root: string, nodeEnv = 'test'): LocalDiskStorage {
+  return new LocalDiskStorage({
+    getOrThrow: () => root,
+    get: () => nodeEnv,
+  } as unknown as ConfigService);
+}
+
 describe('LocalDiskStorage', () => {
   let root: string;
   let storage: LocalDiskStorage;
 
   beforeEach(async () => {
     root = await fsp.mkdtemp(path.join(tmpdir(), 'grb-storage-'));
-    storage = new LocalDiskStorage({
-      getOrThrow: () => root,
-    } as unknown as ConfigService);
+    storage = makeStorage(root);
     await storage.onModuleInit();
   });
 
@@ -124,10 +129,35 @@ describe('LocalDiskStorage', () => {
     const fileAsRoot = path.join(root, 'not-a-directory');
     await fsp.writeFile(fileAsRoot, 'x');
 
-    const unwritable = new LocalDiskStorage({
-      getOrThrow: () => fileAsRoot,
-    } as unknown as ConfigService);
+    const unwritable = makeStorage(fileAsRoot);
 
     await expect(unwritable.onModuleInit()).resolves.toBeUndefined();
+  });
+
+  // A checkout-relative root is the durable store today, so it silently loses
+  // every drawing on the next re-provision. Boot has to say so out loud.
+  it('reports a production storage root inside the working directory', async () => {
+    const inside = path.join(process.cwd(), 'var', 'storage');
+    const logged: string[] = [];
+    const storageInCwd = makeStorage(inside, 'production');
+    jest
+      .spyOn(storageInCwd['logger'], 'error')
+      .mockImplementation((message) => logged.push(String(message)));
+
+    await storageInCwd.onModuleInit();
+
+    expect(logged.join('\n')).toContain('inside the working directory');
+  });
+
+  it('stays quiet for a production root outside the working directory', async () => {
+    const logged: string[] = [];
+    const storageOutside = makeStorage(root, 'production');
+    jest
+      .spyOn(storageOutside['logger'], 'error')
+      .mockImplementation((message) => logged.push(String(message)));
+
+    await storageOutside.onModuleInit();
+
+    expect(logged).toEqual([]);
   });
 });

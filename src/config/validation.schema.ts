@@ -23,8 +23,9 @@ export const validationSchema = Joi.object({
   OPENAI_IMAGE_MODEL: Joi.string().default('gpt-image-2'),
 
   // Where generated planner drawings are written. Relative paths resolve
-  // against the process cwd; production should use an absolute path outside
-  // the deployed git checkout.
+  // against the process cwd. This directory is the durable store until an S3
+  // driver exists, so production needs an absolute path outside the deployed
+  // checkout or drawings do not survive a re-provision. See .env.example.
   STORAGE_LOCAL_ROOT: Joi.string().default('./var/storage'),
 
   WORKOS_API_KEY: Joi.string().required(),
