@@ -5,7 +5,6 @@ import * as z from 'zod';
 import type {
   AiProvider,
   DrawingType,
-  FloorPlanImage,
   PlannerChatHistoryEntry,
   PlannerGenerateResult,
   PlannerPreferences,
@@ -16,11 +15,13 @@ import {
   layoutLockFor,
   type AllocatedFloor,
 } from './floor-room-allocator';
-import { isOverlayDrawingType, type Facing } from './floor-plan-prompt';
+import type { Facing } from './floor-plan-prompt';
 
-// Bound cost/latency: at most this many drawings per generate() call.
-const MAX_IMAGES = 12;
 const MAX_FLOORS = 5;
+
+// Text-only call, so generous. It overlaps the image work rather than adding to
+// it, and writePlanNarrative falls back to a written summary when it expires.
+const NARRATIVE_TIMEOUT_MS = 30_000;
 
 const FLOOR_LABELS = [
   'Ground floor',
@@ -32,12 +33,25 @@ const FLOOR_LABELS = [
 
 // Structured plan returned alongside the generated drawings. Rooms come from
 // the allocator (source of truth); the model only fills narrative fields.
+// Coerced, not strict: the model returns vastuScore as a bare number ("8")
+// often enough that a strict z.string() threw and dropped the ENTIRE narrative —
+// summary, cost and next step included — to the hardcoded fallback over one
+// field's JSON type. Every field here is display text, so accepting a number and
+// stringifying it loses nothing.
 const PlanSchema = z.object({
-  summary: z.string().describe('2-3 sentence description of the home concept'),
-  extraInfo: z.string().describe('Vastu/feature notes worth calling out'),
-  estimatedCost: z.string().describe('Rough construction cost range in INR'),
-  vastuScore: z.string().describe('Vastu compliance rating, e.g. "8/10"'),
-  nextStep: z.string().describe('One-line suggested next action'),
+  summary: z.coerce
+    .string()
+    .describe('2-3 sentence description of the home concept'),
+  extraInfo: z.coerce
+    .string()
+    .describe('Vastu/feature notes worth calling out'),
+  estimatedCost: z.coerce
+    .string()
+    .describe('Rough construction cost range in INR'),
+  vastuScore: z.coerce
+    .string()
+    .describe('Vastu compliance rating, e.g. "8/10"'),
+  nextStep: z.coerce.string().describe('One-line suggested next action'),
 });
 
 // Real AiProvider backed by OpenAI chat + image models. Room placement is
@@ -52,97 +66,38 @@ export class LangchainAiProvider implements AiProvider {
     private readonly imageService: FloorPlanImageService,
   ) {}
 
+  // Bounded on purpose: this runs inside generatePlan's request budget alongside
+  // the image renders, and the SDK's default is unlimited time with 2 retries —
+  // a stalled narrative could outlast the caller for a field the plan has a
+  // perfectly good fallback for.
   private model(): ChatOpenAI {
     return new ChatOpenAI({
       apiKey: this.config.getOrThrow<string>('openai.apiKey'),
       model: this.config.getOrThrow<string>('openai.chatModel'),
       temperature: 0.3,
+      timeout: NARRATIVE_TIMEOUT_MS,
+      maxRetries: 1,
     });
   }
 
+  // Produces the WRITTEN plan only — rooms per floor, narrative, and the list of
+  // floors it covers. It renders no images.
+  //
+  // Drawing them here is what kept blowing the caller's request window: one
+  // render measures ~50s, and rendering several concurrently to fit the window
+  // provoked transient upstream failures (a bodyless 520, or a socket closing
+  // mid-body) on roughly one call in four, so a floor would silently go missing.
+  // Sequential single-image requests through generateDrawing avoid both problems:
+  // each one is short, and isolated calls do not collide. The client walks
+  // `floors` and asks for them one at a time.
+  //
+  // Room placement is still decided here, once, for the whole house — which is
+  // what stops the gym appearing on every storey and what lets a drawing
+  // requested minutes later match the plan it belongs to.
   async generatePlan(
     preferences: PlannerPreferences,
   ): Promise<PlannerGenerateResult> {
-    const spec = normalize(preferences);
-    const floors = allocateRoomsToFloors({
-      bedrooms: spec.bedrooms,
-      bathrooms: spec.bathrooms,
-      kitchenStyle: spec.kitchenStyle,
-      floors: spec.floors,
-      specials: preferences.specials,
-      features: preferences.features,
-    });
-
-    const houseLabels = floors.map((f) => f.label);
-    const requested = orderedDrawingTypes(spec.drawingTypes);
-    const needBaseReference = requested.some(isOverlayDrawingType);
-
-    const collected: FloorPlanImage[] = [];
-
-    for (const floor of floors) {
-      if (collected.length >= MAX_IMAGES) break;
-
-      const layoutLock = layoutLockFor(floor, houseLabels);
-      const baseRequest = {
-        plotWidth: spec.plotWidth,
-        plotDepth: spec.plotDepth,
-        unit: spec.unit,
-        facing: spec.facing,
-        floorLabel: floor.label,
-        bedrooms: spec.bedrooms,
-        bathrooms: spec.bathrooms,
-        kitchenStyle: spec.kitchenStyle,
-        rooms: floor.rooms,
-        layoutLock,
-        notes: floor.notes,
-      };
-
-      // Floor plan first (even if only as a hidden reference for overlays).
-      let baseB64: string | null = null;
-      const wantsFloorPlan = requested.includes('floor-plan');
-      if (wantsFloorPlan || needBaseReference) {
-        try {
-          baseB64 = await this.imageService.generate({
-            ...baseRequest,
-            drawingType: 'floor-plan',
-          });
-          if (wantsFloorPlan) {
-            collected.push({
-              floor: floor.label,
-              drawingType: 'floor-plan',
-              imageBase64: baseB64,
-            });
-          }
-        } catch (err) {
-          this.logger.error(
-            `floor-plan failed for ${floor.label}: ${String(err)}`,
-          );
-        }
-      }
-
-      for (const drawingType of requested) {
-        if (drawingType === 'floor-plan') continue;
-        if (collected.length >= MAX_IMAGES) break;
-
-        try {
-          const imageBase64 = await this.imageService.generateAligned(
-            { ...baseRequest, drawingType },
-            // Elevation is façade-only; overlays use the base plan.
-            drawingType === 'elevation' ? null : baseB64,
-          );
-          collected.push({
-            floor: floor.label,
-            drawingType,
-            imageBase64,
-          });
-        } catch (err) {
-          this.logger.error(
-            `${drawingType} failed for ${floor.label}: ${String(err)}`,
-          );
-        }
-      }
-    }
-
+    const { spec, floors, houseLabels } = this.resolveSpec(preferences);
     const structured = await this.writePlanNarrative(preferences, floors, spec);
 
     return {
@@ -154,8 +109,50 @@ export class LangchainAiProvider implements AiProvider {
           floor: floor.label,
         })),
       ),
-      floorPlans: collected,
+      floors: houseLabels,
+      floorPlans: [],
     };
+  }
+
+  async generateDrawing(
+    preferences: PlannerPreferences,
+    floorLabel: string,
+    drawingType: DrawingType,
+    baseImageBase64: string | null,
+  ): Promise<string> {
+    const { spec, floors, houseLabels } = this.resolveSpec(preferences);
+    const floor = floors.find((f) => f.label === floorLabel);
+    if (!floor) {
+      throw new Error(`Unknown floor "${floorLabel}" for these preferences`);
+    }
+
+    // generateAligned decides for itself whether the base is usable: it edits
+    // from the reference for true overlays and falls back to a text render for
+    // floor-plan, elevation, or a failed edit.
+    return this.imageService.generateAligned(
+      { ...requestFor(spec, floor, houseLabels), drawingType },
+      baseImageBase64,
+    );
+  }
+
+  // The single place preferences become concrete rooms. Both the initial plan
+  // and every later on-demand drawing go through it, which is what keeps an
+  // overlay aligned with a floor plan rendered minutes earlier.
+  private resolveSpec(preferences: PlannerPreferences): {
+    spec: NormalizedSpec;
+    floors: AllocatedFloor[];
+    houseLabels: string[];
+  } {
+    const spec = normalize(preferences);
+    const floors = allocateRoomsToFloors({
+      bedrooms: spec.bedrooms,
+      bathrooms: spec.bathrooms,
+      kitchenStyle: spec.kitchenStyle,
+      floors: spec.floors,
+      specials: preferences.specials,
+      features: preferences.features,
+    });
+    return { spec, floors, houseLabels: floors.map((f) => f.label) };
   }
 
   private async writePlanNarrative(
@@ -259,17 +256,26 @@ interface NormalizedSpec {
   drawingTypes: DrawingType[];
 }
 
-// floor-plan first so overlays can share it; elevation last.
-function orderedDrawingTypes(types: DrawingType[]): DrawingType[] {
-  const order: DrawingType[] = [
-    'floor-plan',
-    'electrical',
-    'plumbing',
-    'vastu',
-    'elevation',
-  ];
-  const set = new Set(types);
-  return order.filter((t) => set.has(t));
+// The per-floor half of a FloorPlanRequest, minus drawingType. Shared so the
+// initial floor plan and a later overlay describe the same floor identically.
+function requestFor(
+  spec: NormalizedSpec,
+  floor: AllocatedFloor,
+  houseLabels: string[],
+) {
+  return {
+    plotWidth: spec.plotWidth,
+    plotDepth: spec.plotDepth,
+    unit: spec.unit,
+    facing: spec.facing,
+    floorLabel: floor.label,
+    bedrooms: spec.bedrooms,
+    bathrooms: spec.bathrooms,
+    kitchenStyle: spec.kitchenStyle,
+    rooms: floor.rooms,
+    layoutLock: layoutLockFor(floor, houseLabels),
+    notes: floor.notes,
+  };
 }
 
 // The planner form is fuzzy free-text ("3 BHK", "north-facing", "30x40" or a

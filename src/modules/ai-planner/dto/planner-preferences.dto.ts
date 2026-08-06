@@ -123,10 +123,12 @@ export class PlannerPreferencesDto {
   floorSpecs?: FloorSpecDto[];
 
   @ApiPropertyOptional({
-    example: ['floor-plan', 'electrical'],
+    deprecated: true,
+    description:
+      'Ignored. Generate renders floor plans only; every other drawing type is requested one at a time via POST drawings. Still accepted so an older client does not trip forbidNonWhitelisted mid-deploy — delete once no client sends it.',
+    example: ['floor-plan'],
     enum: DRAWING_TYPES,
     isArray: true,
-    default: ['floor-plan'],
   })
   @IsOptional()
   @IsArray()

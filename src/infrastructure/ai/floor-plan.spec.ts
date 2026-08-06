@@ -1,4 +1,4 @@
-import { pickSize } from './floor-plan-image.service';
+import { clientOptions, pickSize } from './floor-plan-image.service';
 import { buildPrompt } from './floor-plan-prompt';
 import { parsePlot } from './langchain-ai.provider';
 
@@ -83,5 +83,19 @@ describe('floor-plan pure logic', () => {
     expect(prompt).toMatch(/REFERENCE IMAGE RULES/i);
     expect(prompt).toMatch(/EXACT same exterior walls/i);
     expect(prompt).toMatch(/Do NOT redesign/i);
+  });
+});
+
+// A silently-dropped floor plan traced back to maxRetries: 0. The image API
+// returns a fast, bodyless 520 on one call out of a concurrent handful, and the
+// SDK's retry is the only thing that turns that back into a drawing. Setting it
+// to 0 looked reasonable and cost a floor per generate, so it is pinned here.
+describe('clientOptions', () => {
+  it('enables retries, because a 520 is transient and costs a whole floor', () => {
+    expect(clientOptions('sk-test').maxRetries).toBeGreaterThan(0);
+  });
+
+  it('still bounds a single attempt', () => {
+    expect(clientOptions('sk-test').timeout).toBeGreaterThan(0);
   });
 });

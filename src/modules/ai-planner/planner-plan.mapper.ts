@@ -47,6 +47,7 @@ export function toPersistablePlan(
     estimatedCost: result.estimatedCost,
     vastuScore: result.vastuScore,
     nextStep: result.nextStep,
+    floors: result.floors,
   };
 }
 
@@ -85,8 +86,28 @@ export function toPlannerPlan(
     estimatedCost: asString(raw.estimatedCost),
     vastuScore: asString(raw.vastuScore),
     nextStep: asString(raw.nextStep),
+    // Sessions written before floors was persisted fall back to the floors their
+    // drawings and rooms mention, in first-seen order. Not the full intended set
+    // if a render failed back then, but never emptier than what is on screen.
+    floors: asFloors(raw.floors) ?? floorsSeenIn(rows, asRooms(raw.rooms)),
     floorPlans: toPlannerDrawings(projectId, rows),
   };
+}
+
+function asFloors(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const floors = value.filter((v): v is string => typeof v === 'string' && !!v);
+  return floors.length > 0 ? floors : null;
+}
+
+function floorsSeenIn(
+  rows: PlannerImageRow[],
+  rooms: PlannerPlan['rooms'],
+): string[] {
+  const seen = new Set<string>();
+  for (const row of rows) if (row.floor) seen.add(row.floor);
+  for (const room of rooms) if (room.floor) seen.add(room.floor);
+  return [...seen];
 }
 
 function asString(value: unknown): string {

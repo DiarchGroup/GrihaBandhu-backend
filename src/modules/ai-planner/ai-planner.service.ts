@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 import {
+  BadRequestException,
   Inject,
   Injectable,
   Logger,
@@ -10,10 +12,12 @@ import {
 import { AI_PROVIDER } from '../../infrastructure/ai/ai-provider.interface';
 import type {
   AiProvider,
+  DrawingType,
   FloorPlanImage,
   PlannerChatHistoryEntry,
   PlannerGenerateResult,
 } from '../../infrastructure/ai/ai-provider.interface';
+import { isOverlayDrawingType } from '../../infrastructure/ai/floor-plan-prompt';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
@@ -31,12 +35,22 @@ import {
 } from './planner-plan.mapper';
 import type {
   PlannerChatResponse,
+  PlannerDrawing,
   PlannerGenerateResponse,
   PlannerSessionDetail,
   PlannerSessionListResponse,
 } from './planner-response.types';
+import { CreatePlannerDrawingDto } from './dto/create-planner-drawing.dto';
 
 const CONTENT_TYPE_PNG = 'image/png';
+
+// Which drawing types are edits of an existing floor plan rather than fresh
+// renders. Elevation counts as an overlay type in the prompt module but is drawn
+// from text — it is the façade, not the floor — so it needs no base.
+function needsBasePlan(type: DrawingType): boolean {
+  return isOverlayDrawingType(type) && type !== 'elevation';
+}
+
 const MESSAGE_HISTORY_LIMIT = 8;
 // Chat threads are short and the model only ever sees the last 8 messages, so a
 // separately paginated messages endpoint is unjustified.
@@ -148,7 +162,8 @@ export class AiPlannerService {
       afterJson: {
         drawingCount: staged.length,
         bytes: staged.reduce((total, drawing) => total + drawing.bytes, 0),
-        drawingTypes: dto.drawingTypes ?? ['floor-plan'],
+        // Always floor plans now; overlays are audited by ai_planner.add_drawing.
+        drawingTypes: ['floor-plan'],
       },
     });
 
@@ -168,6 +183,206 @@ export class AiPlannerService {
         ),
       },
     };
+  }
+
+  // Renders ONE drawing for ONE floor of an existing session, on demand. This is
+  // the other half of generate(): the planner produces floor plans, and the
+  // Designs page calls this to add an electrical/plumbing/vastu overlay — or to
+  // redraw a floor plan — one image at a time, so no request ever waits on the
+  // whole matrix.
+  async addDrawing(
+    projectId: string,
+    scope: ProjectAccessScope,
+    dto: CreatePlannerDrawingDto,
+    actorUserId?: string,
+  ): Promise<PlannerDrawing> {
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
+    await this.assertSessionInProject(dto.sessionId, projectId);
+
+    const session = await this.prisma.planner_sessions.findFirst({
+      where: { id: dto.sessionId },
+      select: { preferences_json: true },
+    });
+    // '{}' is how this codebase marks an ad-hoc chat session — DesignsService
+    // .loadAiPlannerDocuments draws the same line with NOT preferences_json '{}'.
+    // Testing object-ness is not enough: '{}' parses to a perfectly good object,
+    // and resolveSpec would then reach parseFacing(undefined) and 500.
+    const raw = session?.preferences_json ?? '{}';
+    const preferences = raw === '{}' ? null : safeParseJson(raw);
+    if (!preferences || typeof preferences !== 'object') {
+      throw new BadRequestException(
+        'This session has no saved plan to draw from. Generate a plan first.',
+      );
+    }
+
+    // Overlays edit the floor's existing plan; without one there are no walls to
+    // trace, and a text-only render would disagree with the plan the customer
+    // approved. Floor plans and elevations draw from text and need no base.
+    const base = needsBasePlan(dto.drawingType)
+      ? await this.loadBasePlan(dto.sessionId, dto.floor)
+      : null;
+
+    let imageBase64: string;
+    try {
+      imageBase64 = await this.aiProvider.generateDrawing(
+        preferences as PlannerPreferencesDto,
+        dto.floor,
+        dto.drawingType,
+        base,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to render ${dto.drawingType} for ${dto.floor} in session ${dto.sessionId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new ServiceUnavailableException(
+        'Could not render that drawing. Please try again.',
+      );
+    }
+
+    return this.replaceDrawing(projectId, dto, imageBase64, {
+      actorUserId,
+      organizationId: project.organization_id ?? undefined,
+    });
+  }
+
+  // Reads the floor's stored floor-plan PNG back as base64 so an overlay can be
+  // edited from the real drawing rather than redrawn from the prompt.
+  private async loadBasePlan(
+    sessionId: string,
+    floor: string,
+  ): Promise<string> {
+    const row = await this.prisma.planner_images.findFirst({
+      where: { session_id: sessionId, floor, drawing_type: 'floor-plan' },
+      select: { storage_key: true },
+    });
+    if (!row) {
+      throw new BadRequestException(
+        `Generate the floor plan for ${floor} before adding other drawings.`,
+      );
+    }
+
+    try {
+      const stream = await this.storage.openRead(row.storage_key);
+      return (await buffer(stream)).toString('base64');
+    } catch (error) {
+      this.logger.error(
+        `planner_images for session ${sessionId}/${floor} references missing storage key ${row.storage_key}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new ServiceUnavailableException(
+        `The stored floor plan for ${floor} could not be read. Regenerate it and try again.`,
+      );
+    }
+  }
+
+  // Writes the new drawing and swaps it in for any existing one of the same
+  // (floor, drawing type). File before row, as in writeDrawings, and the old file
+  // is dropped only after the row swap commits — an orphan file is inert, a row
+  // pointing at deleted bytes is a broken tile.
+  private async replaceDrawing(
+    projectId: string,
+    dto: CreatePlannerDrawingDto,
+    imageBase64: string,
+    actor: { actorUserId?: string; organizationId?: string },
+  ): Promise<PlannerDrawing> {
+    const existing = await this.prisma.planner_images.findFirst({
+      where: {
+        session_id: dto.sessionId,
+        floor: dto.floor,
+        drawing_type: dto.drawingType,
+      },
+      select: { id: true, storage_key: true, sort_order: true },
+    });
+
+    const id = `plimg_${randomUUID()}`;
+    const storageKey = `planner/${projectId}/${dto.sessionId}/${id}.png`;
+
+    let bytes: number;
+    try {
+      ({ bytes } = await this.storage.put(
+        storageKey,
+        Buffer.from(imageBase64, 'base64'),
+      ));
+    } catch (error) {
+      this.logger.error(
+        `Failed to store ${dto.drawingType} for ${dto.floor}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new ServiceUnavailableException(
+        'Could not store the generated drawing. Please try again.',
+      );
+    }
+
+    const createdAt = new Date().toISOString();
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        if (existing) {
+          await tx.planner_images.delete({ where: { id: existing.id } });
+        }
+        await tx.planner_images.create({
+          data: {
+            id,
+            session_id: dto.sessionId,
+            floor: dto.floor,
+            drawing_type: dto.drawingType,
+            storage_key: storageKey,
+            content_type: CONTENT_TYPE_PNG,
+            bytes,
+            created_at: createdAt,
+            sort_order: existing?.sort_order ?? (await this.nextSortOrder(dto)),
+          },
+        });
+      });
+    } catch (error) {
+      await this.removeQuietly([storageKey]);
+      throw error;
+    }
+
+    if (existing) await this.removeQuietly([existing.storage_key]);
+
+    await this.auditLog.record({
+      actorUserId: actor.actorUserId,
+      organizationId: actor.organizationId,
+      projectId,
+      action: 'ai_planner.add_drawing',
+      resourceType: 'planner_images',
+      resourceId: id,
+      afterJson: {
+        sessionId: dto.sessionId,
+        floor: dto.floor,
+        drawingType: dto.drawingType,
+        bytes,
+        replaced: existing?.id ?? null,
+      },
+    });
+
+    return toPlannerDrawings(projectId, [
+      {
+        id,
+        floor: dto.floor,
+        drawing_type: dto.drawingType,
+        content_type: CONTENT_TYPE_PNG,
+        bytes,
+      },
+    ])[0];
+  }
+
+  // Appends after the session's current drawings. Gaps and ties are fine — the
+  // ordering only has to be stable enough that the gallery does not reshuffle.
+  private async nextSortOrder(dto: CreatePlannerDrawingDto): Promise<number> {
+    const last = await this.prisma.planner_images.findFirst({
+      where: { session_id: dto.sessionId },
+      orderBy: { sort_order: 'desc' },
+      select: { sort_order: true },
+    });
+    return (last?.sort_order ?? -1) + 1;
   }
 
   async listSessions(

@@ -13,6 +13,33 @@ import {
 
 const TIMEOUT_MS = 90_000;
 
+// Retries are load-bearing, not padding. Do not set this to 0.
+//
+// The observed failure is not a timeout — it is a fast `520 status code (no
+// body)` from the image API's edge, ~24s in, on one call out of a concurrent
+// handful. The SDK retries >=500, 429, 408 and 409 with backoff and honours
+// Retry-After, so with retries on, that floor draws on attempt two; with them
+// off it is silently dropped and the customer gets a two-storey plan with one
+// drawing. Reasoning that "a call that times out at 90s will not succeed on
+// attempt two" was true of timeouts and wrong about the errors that actually
+// happen.
+//
+// This does mean a pathological drawing can occupy 3 × TIMEOUT_MS. The bound on
+// a generate is the caller's request timeout, not arithmetic here — and a floor
+// lost to it is now listed in the plan's `floors` and redrawable on its own.
+const MAX_RETRIES = 2;
+
+// Exported for the test that guards MAX_RETRIES: asserting on the constructed
+// client would mean mocking the openai module, and a require()-style import is
+// forbidden here.
+export function clientOptions(apiKey: string): {
+  apiKey: string;
+  timeout: number;
+  maxRetries: number;
+} {
+  return { apiKey, timeout: TIMEOUT_MS, maxRetries: MAX_RETRIES };
+}
+
 // gpt-image only accepts a fixed set of sizes, so snap the plot's width:depth to
 // the closest one — otherwise a 30x40 plot gets drawn into a square canvas and
 // the model distorts the layout to fill it. (Migrated from the agents feature.)
@@ -51,7 +78,7 @@ export class FloorPlanImageService {
       throw new ServiceUnavailableException('AI planner is not configured.');
     }
     if (!this.client) {
-      this.client = new OpenAI({ apiKey, timeout: TIMEOUT_MS });
+      this.client = new OpenAI(clientOptions(apiKey));
     }
     return this.client;
   }
