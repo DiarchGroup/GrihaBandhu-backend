@@ -38,6 +38,11 @@ jobs:
 
             CI=true pnpm install --frozen-lockfile
 
+            # Apply pending migrations before the new build starts serving. `set -e`
+            # aborts the deploy on failure, so a bad migration leaves the running
+            # process untouched rather than restarting against a half-migrated schema.
+            pnpm prisma migrate deploy
+
             pnpm run build
 
             pm2 restart grihabandhu
