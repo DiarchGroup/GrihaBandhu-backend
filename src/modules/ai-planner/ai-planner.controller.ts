@@ -21,6 +21,7 @@ import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { AiPlannerService } from './ai-planner.service';
+import { CreatePlannerDrawingDto } from './dto/create-planner-drawing.dto';
 import { ListPlannerSessionsDto } from './dto/list-planner-sessions.dto';
 import { PlannerChatDto } from './dto/planner-chat.dto';
 import { PlannerPreferencesDto } from './dto/planner-preferences.dto';
@@ -57,6 +58,28 @@ export class AiPlannerController {
   ) {
     const scope = resolveProjectAccessScope(currentUser);
     return this.aiPlannerService.generate(
+      projectId,
+      scope,
+      dto,
+      currentUser?.id,
+    );
+  }
+
+  @Post('drawings')
+  @HttpCode(201)
+  @ApiOperation({
+    summary: 'Render one more drawing for one floor of an existing session',
+    description:
+      "On demand, one image per call — the counterpart to generate, which only draws floor plans. Overlays (electrical, plumbing, vastu) are edited from the floor's stored floor plan and 400 if it is missing; floor-plan and elevation draw from text. Re-requesting a (floor, type) replaces the existing drawing.",
+  })
+  @ApiResponse({ status: 201, description: 'The drawing, as a URL reference.' })
+  addDrawing(
+    @Param('projectId') projectId: string,
+    @Body() dto: CreatePlannerDrawingDto,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.aiPlannerService.addDrawing(
       projectId,
       scope,
       dto,

@@ -31,6 +31,7 @@ function planWith(
     estimatedCost: '80 lakh',
     vastuScore: '8/10',
     nextStep: 'Review with an architect',
+    floors: floorPlans.map((d) => d.floor),
     floorPlans,
   };
 }
@@ -328,4 +329,162 @@ describe('AiPlannerService.openImage', () => {
     expect(file.filename).toBe('ground-floor-floor-plan.png');
     expect(files.size).toBe(1);
   });
+});
+
+// Prisma double for the on-demand drawing path. `existingBase` is the floor's
+// stored floor plan; omit it to model "no plan for this floor yet".
+function drawingPrisma(existingBase?: { storage_key: string }) {
+  const create = jest.fn();
+  const del = jest.fn();
+  return {
+    create,
+    del,
+    prisma: {
+      planner_sessions: {
+        findFirst: jest
+          .fn()
+          // assertSessionInProject, then the preferences read.
+          .mockResolvedValueOnce({ id: 'planner_1' })
+          .mockResolvedValueOnce({ preferences_json: JSON.stringify(PREFS) }),
+      },
+      planner_images: {
+        findFirst: jest
+          .fn()
+          .mockImplementation(
+            ({ where }: { where: { drawing_type?: string } }) =>
+              Promise.resolve(
+                where.drawing_type === 'floor-plan'
+                  ? (existingBase ?? null)
+                  : null,
+              ),
+          ),
+      },
+      $transaction: jest.fn(async (fn: (tx: unknown) => Promise<void>) =>
+        fn({ planner_images: { delete: del, create } }),
+      ),
+    },
+  };
+}
+
+describe('AiPlannerService.addDrawing', () => {
+  // The whole point of the on-demand path: an overlay EDITS the floor plan the
+  // customer already has, so the stored PNG must reach the provider. Drawing it
+  // from text instead would produce walls that disagree with the approved plan.
+  it('feeds the stored floor plan to the provider when rendering an overlay', async () => {
+    const { storage, files } = fakeStorage();
+    const base = Buffer.from('base-plan-png');
+    await storage.put('planner/proj_1/planner_1/base.png', base);
+
+    const { prisma, create } = drawingPrisma({
+      storage_key: 'planner/proj_1/planner_1/base.png',
+    });
+    const generateDrawing = jest
+      .fn()
+      .mockResolvedValue(Buffer.from('overlay-png').toString('base64'));
+    const { service } = serviceWith(prisma, { generateDrawing }, storage);
+
+    const drawing = await service.addDrawing('proj_1', SCOPE, {
+      sessionId: 'planner_1',
+      floor: 'Ground floor',
+      drawingType: 'electrical',
+    });
+
+    expect(generateDrawing).toHaveBeenCalledWith(
+      expect.objectContaining({ bhk: '3' }),
+      'Ground floor',
+      'electrical',
+      base.toString('base64'),
+    );
+    expect(drawing.drawingType).toBe('electrical');
+    // A URL reference, never pixels.
+    expect(JSON.stringify(drawing)).not.toContain('overlay-png');
+    expect(create).toHaveBeenCalled();
+    expect(files.size).toBe(2);
+  });
+
+  it('refuses an overlay for a floor with no floor plan yet', async () => {
+    const { storage, put } = fakeStorage();
+    const { prisma } = drawingPrisma();
+    const generateDrawing = jest.fn();
+    const { service } = serviceWith(prisma, { generateDrawing }, storage);
+
+    await expect(
+      service.addDrawing('proj_1', SCOPE, {
+        sessionId: 'planner_1',
+        floor: 'First floor',
+        drawingType: 'plumbing',
+      }),
+    ).rejects.toThrow(/Generate the floor plan for First floor/);
+
+    expect(generateDrawing).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  // Floor plans and elevations draw from text, so no base is required — and
+  // requiring one would make a failed floor unrecoverable.
+  it('renders a floor plan with no base and replaces the previous file', async () => {
+    const { storage, removed } = fakeStorage();
+    await storage.put('planner/proj_1/planner_1/old.png', Buffer.from('old'));
+
+    const { prisma, del } = drawingPrisma({
+      storage_key: 'planner/proj_1/planner_1/old.png',
+    });
+    // findFirst is consulted for the replace lookup too, so the old row is found.
+    prisma.planner_images.findFirst = jest.fn().mockResolvedValue({
+      id: 'plimg_old',
+      storage_key: 'planner/proj_1/planner_1/old.png',
+      sort_order: 2,
+    });
+
+    const generateDrawing = jest
+      .fn()
+      .mockResolvedValue(Buffer.from('new-plan').toString('base64'));
+    const { service } = serviceWith(prisma, { generateDrawing }, storage);
+
+    const drawing = await service.addDrawing('proj_1', SCOPE, {
+      sessionId: 'planner_1',
+      floor: 'Ground floor',
+      drawingType: 'floor-plan',
+    });
+
+    expect(generateDrawing).toHaveBeenCalledWith(
+      expect.anything(),
+      'Ground floor',
+      'floor-plan',
+      null,
+    );
+    expect(del).toHaveBeenCalledWith({ where: { id: 'plimg_old' } });
+    // Old bytes dropped only after the row swap committed.
+    expect(removed).toEqual(['planner/proj_1/planner_1/old.png']);
+    expect(drawing.drawingType).toBe('floor-plan');
+  });
+});
+
+// A chat-only session stores preferences_json === '{}'. That parses to a valid
+// object, so it slips past an object-ness check and then dies deep inside
+// normalize() on an undefined field — a 500 for what is a bad request.
+it('rejects a chat-only session (preferences_json "{}") with a 400, not a crash', async () => {
+  const { storage } = fakeStorage();
+  const prisma = {
+    planner_sessions: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValueOnce({ id: 'planner_chat' })
+        .mockResolvedValueOnce({ preferences_json: '{}' }),
+    },
+    planner_images: { findFirst: jest.fn() },
+    $transaction: jest.fn(),
+  };
+  const generateDrawing = jest.fn();
+  const { service } = serviceWith(prisma, { generateDrawing }, storage);
+
+  await expect(
+    service.addDrawing('proj_1', SCOPE, {
+      sessionId: 'planner_chat',
+      floor: 'Ground floor',
+      drawingType: 'electrical',
+    }),
+  ).rejects.toThrow(/no saved plan to draw from/);
+
+  expect(generateDrawing).not.toHaveBeenCalled();
 });

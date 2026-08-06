@@ -24,6 +24,9 @@ export interface PlannerPlan {
   estimatedCost: string;
   vastuScore: string;
   nextStep: string;
+  // Every floor the plan covers, in order. Compare against floorPlans to find a
+  // floor whose drawing is missing — the client offers to render just that one.
+  floors: string[];
   // Empty when the stub provider is active, when the agent produced no
   // drawings, or for sessions created before drawings were persisted.
   floorPlans: PlannerDrawing[];

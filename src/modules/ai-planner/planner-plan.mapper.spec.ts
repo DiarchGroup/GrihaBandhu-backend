@@ -50,6 +50,7 @@ describe('toPersistablePlan', () => {
       estimatedCost: '80 lakh',
       vastuScore: '8/10',
       nextStep: 'n',
+      floors: ['Ground floor'],
       floorPlans: [
         {
           floor: 'Ground floor',
@@ -114,8 +115,30 @@ describe('toPlannerPlan', () => {
       estimatedCost: '',
       vastuScore: '',
       nextStep: '',
+      // Nothing to infer them from: no persisted floors, no rows, no rooms.
+      floors: [],
       floorPlans: [],
     });
+  });
+
+  it('falls back to the floors its drawings mention when none were persisted', () => {
+    const plan = toPlannerPlan(
+      'proj_1',
+      JSON.stringify({
+        rooms: [{ name: 'Master bedroom', floor: 'First floor' }],
+      }),
+      [
+        {
+          id: 'plimg_1',
+          floor: 'Ground floor',
+          drawing_type: 'floor-plan',
+          content_type: 'image/png',
+          bytes: 3,
+        },
+      ],
+    );
+
+    expect(plan?.floors).toEqual(['Ground floor', 'First floor']);
   });
 
   it('drops non-object room entries instead of emitting holes', () => {
