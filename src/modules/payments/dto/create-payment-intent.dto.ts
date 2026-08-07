@@ -5,6 +5,7 @@ export enum PaymentMethod {
   UPI = 'upi',
   NEFT = 'neft',
   EMI = 'emi',
+  CASH = 'cash',
 }
 
 export class CreatePaymentIntentDto {

@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   PAYMENT_VIEW: 'payment:view',
   PAYMENT_TRIGGER_REQUEST: 'payment:trigger_request',
   PAYMENT_MARK_PAID: 'payment:mark_paid',
+  PAYMENT_MILESTONE_MANAGE: 'payment_milestone:manage',
   DASHBOARD_VIEW: 'dashboard:view',
   CAMERA_VIEW: 'camera:view',
   INVITATIONS_SEND: 'invitations:send',
@@ -94,6 +95,11 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   {
     code: PERMISSIONS.PAYMENT_MARK_PAID,
     description: 'Mark a payment paid manually',
+    category: 'payment',
+  },
+  {
+    code: PERMISSIONS.PAYMENT_MILESTONE_MANAGE,
+    description: "Create and update a project's payment milestone schedule",
     category: 'payment',
   },
   {
@@ -197,6 +203,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.PAYMENT_VIEW,
       P.PAYMENT_TRIGGER_REQUEST,
       P.PAYMENT_MARK_PAID,
+      P.PAYMENT_MILESTONE_MANAGE,
       P.INVITATIONS_SEND,
       P.USER_MANAGE,
       P.AUDIT_VIEW,
@@ -283,6 +290,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.PAYMENT_VIEW,
       P.PAYMENT_TRIGGER_REQUEST,
       P.PAYMENT_MARK_PAID,
+      P.PAYMENT_MILESTONE_MANAGE,
     ],
   },
   {
