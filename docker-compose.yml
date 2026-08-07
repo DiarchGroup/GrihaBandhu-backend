@@ -58,6 +58,12 @@ services:
       # Must point at the volume below, not the ./var default, or drawings are
       # written into the container's writable layer and lost on replacement.
       STORAGE_LOCAL_ROOT: ${STORAGE_LOCAL_ROOT:-/app/var/storage}
+      # Only relevant when STORAGE_DRIVER=s3. Not forwarding these here would
+      # silently drop them even if .env has them set — the container only
+      # sees env vars listed in this block.
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_S3_BUCKET: ${STORAGE_S3_BUCKET}
+      AWS_REGION: ${AWS_REGION}
     ports:
       - '${PORT:-3000}:3000'
     volumes:

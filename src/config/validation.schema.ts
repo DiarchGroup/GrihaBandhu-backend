@@ -27,6 +27,18 @@ export const validationSchema = Joi.object({
   // driver exists, so production needs an absolute path outside the deployed
   // checkout or drawings do not survive a re-provision. See .env.example.
   STORAGE_LOCAL_ROOT: Joi.string().default('./var/storage'),
+  STORAGE_DRIVER: Joi.string().valid('local', 's3').default('local'),
+  // Required only when STORAGE_DRIVER=s3.
+  STORAGE_S3_BUCKET: Joi.string().when('STORAGE_DRIVER', {
+    is: 's3',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
+  AWS_REGION: Joi.string().when('STORAGE_DRIVER', {
+    is: 's3',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
 
   WORKOS_API_KEY: Joi.string().required(),
   WORKOS_CLIENT_ID: Joi.string().required(),

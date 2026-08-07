@@ -102,12 +102,19 @@ export const openaiConfig = registerAs('openai', (): OpenAiConfig => ({
 export interface StorageConfig {
   // Absolute root directory for stored binary artifacts (planner drawings).
   localRoot: string;
+  // Which ObjectStorage implementation storage.module.ts wires up.
+  driver: 'local' | 's3';
+  s3Bucket: string;
+  awsRegion: string;
 }
 
 export const storageConfig = registerAs('storage', (): StorageConfig => ({
   // path.resolve leaves an absolute value untouched, so production can point
   // outside the git checkout that cd.yml pulls into.
   localRoot: path.resolve(process.env.STORAGE_LOCAL_ROOT ?? './var/storage'),
+  driver: (process.env.STORAGE_DRIVER as 'local' | 's3' | undefined) ?? 'local',
+  s3Bucket: process.env.STORAGE_S3_BUCKET ?? '',
+  awsRegion: process.env.AWS_REGION ?? '',
 }));
 
 export const workosConfig = registerAs('workos', (): WorkosConfig => {
