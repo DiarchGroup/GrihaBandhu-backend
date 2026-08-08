@@ -43,10 +43,14 @@ export const validationSchema = Joi.object({
   WORKOS_API_KEY: Joi.string().required(),
   WORKOS_CLIENT_ID: Joi.string().required(),
   WORKOS_WEBHOOK_SECRET: Joi.string().required(),
+  // Must be a frontend origin, not the backend's — the callback sets the
+  // wos_session cookie. This default is applied over app.config.ts's own
+  // fallback, so it has to be the frontend's dev port (3001), not the
+  // backend's (3000). Production is checked against FRONTEND_URLS at boot.
   WORKOS_REDIRECT_URI: Joi.string()
     .uri()
     .allow('')
-    .default('http://localhost:3000/callback'),
+    .default('http://localhost:3001/callback'),
   WORKOS_COOKIE_PASSWORD: Joi.string().min(32).required(),
   WORKOS_DEMO_ORGANIZATION_ID: Joi.string().required(),
 });

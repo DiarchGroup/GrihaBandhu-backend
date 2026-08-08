@@ -89,6 +89,60 @@ export function resolveWorkosRedirectUri(
     : productionRedirectUri;
 }
 
+function originOf(url: string): string | undefined {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The AuthKit callback response is what sets `wos_session`, and a browser stores
+ * that cookie against the origin it was talking to. So WORKOS_REDIRECT_URI must
+ * be a FRONTEND origin: point it at the backend and the cookie lands on the
+ * backend host, while every frontend-origin `/api/v1` request carries no
+ * session. The app looks authenticated and is silently unauthenticated.
+ *
+ * Localhost hides this entirely, because cookies ignore the port — which is why
+ * it needs an explicit production check rather than a comment. Returns the
+ * problem as a string so the caller owns the failure mode; `undefined` means OK.
+ */
+export function findRedirectUriOriginMismatch(
+  redirectUri: string,
+  frontendUrls: string[],
+): string | undefined {
+  if (!redirectUri) {
+    return 'WORKOS_REDIRECT_URI is empty. Set it to the frontend origin + /callback.';
+  }
+
+  const redirectOrigin = originOf(redirectUri);
+  if (!redirectOrigin) {
+    return `WORKOS_REDIRECT_URI is not a valid absolute URL: "${redirectUri}".`;
+  }
+
+  const frontendOrigins = frontendUrls
+    .map(originOf)
+    .filter((origin): origin is string => Boolean(origin));
+
+  // No configured frontend to compare against — FRONTEND_URLS is its own
+  // problem, and guessing here would turn one misconfiguration into two.
+  if (frontendOrigins.length === 0) {
+    return undefined;
+  }
+
+  if (frontendOrigins.includes(redirectOrigin)) {
+    return undefined;
+  }
+
+  return (
+    `WORKOS_REDIRECT_URI origin (${redirectOrigin}) is not one of FRONTEND_URLS ` +
+    `(${frontendOrigins.join(', ')}). The callback sets the wos_session cookie, ` +
+    `so it must land on a frontend origin or the frontend's /api/v1 requests ` +
+    `will carry no session. Expected something like ${frontendOrigins[0]}/callback.`
+  );
+}
+
 export function resolveFrontendUrl(
   frontendUrls: string[],
   mode: AuthMode,
