@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
@@ -64,6 +68,7 @@ export class BoqService {
         `BOQ line ${lineId} not found in project ${projectId}`,
       );
     }
+    await this.assertLineNotFrozen(existing);
 
     // wastage/margin/discount are optional on the DTO — an unspecified field
     // keeps the line's current value rather than resetting to 0.
@@ -178,6 +183,28 @@ export class BoqService {
     return this.buildBoqResponse(projectId);
   }
 
+  // A line with no estimate_id (the direct staff add-line path) is never
+  // frozen and stays editable regardless of its own status column — that
+  // column defaults to APPROVED for that path but has nothing to do with
+  // Phase 6 approval. Only a line belonging to an APPROVED estimate is
+  // actually frozen (spec 4.3 row 6: "Approval ... freezes estimate items").
+  private async assertLineNotFrozen(line: {
+    estimate_id: string | null;
+  }): Promise<void> {
+    if (!line.estimate_id) {
+      return;
+    }
+    const estimate = await this.prisma.estimates.findUnique({
+      where: { id: line.estimate_id },
+      select: { status: true },
+    });
+    if (estimate?.status === 'APPROVED') {
+      throw new ConflictException(
+        'This line belongs to an approved estimate and can no longer be edited',
+      );
+    }
+  }
+
   private async nextSortOrder(projectId: string): Promise<number> {
     const last = await this.prisma.boq_lines.findFirst({
       where: { project_id: projectId },
@@ -206,6 +233,7 @@ export class BoqService {
         `BOQ line ${lineId} not found in project ${projectId}`,
       );
     }
+    await this.assertLineNotFrozen(existing);
 
     await this.prisma.boq_lines.delete({ where: { id: lineId } });
 

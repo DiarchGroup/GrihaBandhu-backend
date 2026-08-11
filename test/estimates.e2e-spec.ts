@@ -64,9 +64,14 @@ describe('Estimates Phase 2 (e2e, real database)', () => {
   });
 
   afterAll(async () => {
-    // boq_lines/estimates -> projects is ON DELETE NO ACTION (matches every
-    // other project-child table), so they must be cleared explicitly before
-    // the project itself can be deleted.
+    // boq_lines/estimates/estimate_versions -> projects are all ON DELETE
+    // NO ACTION (matches every other project-child table), so they must be
+    // cleared explicitly, in FK-dependency order, before the project itself
+    // can be deleted: estimate_versions references estimates, so it goes
+    // first.
+    await prisma.estimate_versions.deleteMany({
+      where: { project_id: projectId },
+    });
     await prisma.boq_lines.deleteMany({ where: { project_id: projectId } });
     await prisma.estimates.deleteMany({ where: { project_id: projectId } });
     await prisma.projects.delete({ where: { id: projectId } });
@@ -169,5 +174,61 @@ describe('Estimates Phase 2 (e2e, real database)', () => {
     // snapshot — this confirms both paths agree.
     expect(boq.subtotal).toBe(980);
     expect(boq.gst).toBe(Math.round(980 * 0.18));
+  });
+
+  it('creates version 1 as an immutable snapshot matching current totals', async () => {
+    // At this point estimateId (from the earlier "removes an item" test) has
+    // exactly one item left: the custom "Site fencing" item, rate 5000.
+    const version = await estimatesService.createVersion(
+      projectId,
+      SCOPE,
+      estimateId,
+    );
+
+    expect(version.snapshot_version).toBe(1);
+    expect(version.subtotal_inr).toBe(5000);
+    expect(version.gst_inr).toBe(Math.round(5000 * 0.18));
+    expect((version.items_snapshot_json as { label: string }[])[0].label).toBe(
+      'Site fencing',
+    );
+  });
+
+  it('creates version 2 after adding another item, and compareVersions reports it as added', async () => {
+    await estimatesService.addItem(projectId, SCOPE, estimateId, {
+      materialId,
+      quantity: 5,
+    });
+    const version2 = await estimatesService.createVersion(
+      projectId,
+      SCOPE,
+      estimateId,
+    );
+    expect(version2.snapshot_version).toBe(2);
+
+    const versions = await estimatesService.listVersions(
+      projectId,
+      SCOPE,
+      estimateId,
+    );
+    expect(versions).toHaveLength(2);
+    expect(versions[0].snapshot_version).toBe(2); // newest first
+
+    const diff = await estimatesService.compareVersions(
+      projectId,
+      SCOPE,
+      estimateId,
+      1,
+      2,
+    );
+
+    expect(diff.itemsAdded).toHaveLength(1);
+    expect((diff.itemsAdded[0] as unknown as { label: string }).label).toBe(
+      'Smoke Test Steel',
+    );
+    expect(diff.itemsRemoved).toHaveLength(0);
+    expect(diff.itemsChanged).toHaveLength(0);
+    expect(diff.versionB.grand_total_inr).toBeGreaterThan(
+      diff.versionA.grand_total_inr,
+    );
   });
 });

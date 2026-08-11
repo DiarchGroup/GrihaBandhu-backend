@@ -66,8 +66,61 @@ model estimates {
   created_at  DateTime  @default(now())
   projects    projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   boq_lines   boq_lines[]
+  estimate_versions estimate_versions[]
+  estimate_change_requests estimate_change_requests[]
 
   @@index([project_id, status])
+}
+
+// A client's (or PM's) "not yet" branch on an estimate (spec 4.3 row 6,
+// user-requested addition: "review and approve, or raise a request for
+// change, like a ticket"). Deliberately minimal — one reason, one
+// resolution note, no comment thread/assignee/priority. An estimate cannot
+// be approved while it has an OPEN request (see EstimatesService.approve),
+// and only one OPEN request is allowed per estimate at a time.
+model estimate_change_requests {
+  id              String    @id
+  estimate_id     String
+  project_id      String
+  raised_by       String?
+  reason          String
+  status          String    @default("OPEN")
+  resolved_by     String?
+  resolved_at     DateTime?
+  resolution_note String?
+  created_at      DateTime  @default(now())
+  estimates       estimates @relation(fields: [estimate_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  projects        projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([estimate_id, status])
+}
+
+// An immutable point-in-time snapshot of an estimate's items and totals
+// (spec 4.3 row 5: "Compare estimate versions and approved baseline").
+// Created only by an explicit action (EstimatesService.createVersion), not
+// on every edit — Phase 6's approval will call the same logic to snapshot
+// the estimate at approval time, once it exists. snapshot_version counts
+// snapshots of ONE estimate over time; it is a different counter from
+// estimates.version, which counts separate draft/approved estimate cycles
+// per project.
+model estimate_versions {
+  id                  String   @id
+  project_id          String
+  estimate_id         String
+  snapshot_version    Int
+  subtotal_inr        Int
+  cgst_inr            Int
+  sgst_inr            Int
+  igst_inr            Int
+  gst_inr             Int
+  grand_total_inr     Int
+  items_snapshot_json Json
+  created_at          DateTime @default(now())
+  created_by          String?
+  projects            projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estimates           estimates @relation(fields: [estimate_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([estimate_id, snapshot_version])
 }
 
 model contact_messages {
@@ -296,6 +349,8 @@ model projects {
   organizations      organizations        @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   boq_lines          boq_lines[]
   estimates          estimates[]
+  estimate_versions  estimate_versions[]
+  estimate_change_requests estimate_change_requests[]
   design_documents   design_documents[]
   design_revisions   design_revisions[]
   milestones         milestones[]

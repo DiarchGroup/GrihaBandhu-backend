@@ -306,6 +306,11 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.BOQ_VIEW,
       P.DRAWING_VIEW,
       P.PAYMENT_VIEW,
+      // Product spec 4.3 row 6: "Client or project manager can approve
+      // estimate." Added here (Phase 6) — previously only Org
+      // Admin/PM/Engineer-Consultant held this, a known gap tracked since
+      // the BOQ roadmap review.
+      P.ESTIMATE_APPROVE,
     ],
   },
   {

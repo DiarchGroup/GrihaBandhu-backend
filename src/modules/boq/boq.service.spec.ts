@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -459,5 +459,122 @@ describe('BoqService.updateLineQuantity', () => {
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe('BoqService freeze guard (Phase 6)', () => {
+  it('updateLineQuantity 409s when the line belongs to an APPROVED estimate', async () => {
+    const existing = {
+      id: 'boq_line_1',
+      project_id: 'project_1',
+      estimate_id: 'estimate_1',
+      unit_rate_inr: 100,
+      wastage_percent: 0,
+      margin_percent: 0,
+      discount_percent: 0,
+    };
+    const update = jest.fn();
+    const { service } = serviceWith({
+      prisma: {
+        boq_lines: { findFirst: jest.fn().mockResolvedValue(existing), update },
+        estimates: {
+          findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED' }),
+        },
+      },
+    });
+
+    await expect(
+      service.updateLineQuantity('project_1', SCOPE, 'boq_line_1', {
+        quantity: 5,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('removeLine 409s when the line belongs to an APPROVED estimate', async () => {
+    const existing = {
+      id: 'boq_line_1',
+      project_id: 'project_1',
+      estimate_id: 'estimate_1',
+    };
+    const del = jest.fn();
+    const { service } = serviceWith({
+      prisma: {
+        boq_lines: {
+          findFirst: jest.fn().mockResolvedValue(existing),
+          delete: del,
+        },
+        estimates: {
+          findUnique: jest.fn().mockResolvedValue({ status: 'APPROVED' }),
+        },
+      },
+    });
+
+    await expect(
+      service.removeLine('project_1', SCOPE, 'boq_line_1'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it('does not check estimates at all for a line with no estimate_id (the direct staff add-line path)', async () => {
+    const existing = {
+      id: 'boq_line_1',
+      project_id: 'project_1',
+      estimate_id: null,
+      unit_rate_inr: 100,
+      wastage_percent: 0,
+      margin_percent: 0,
+      discount_percent: 0,
+    };
+    const findUniqueEstimate = jest.fn();
+    const update = jest.fn().mockResolvedValue(existing);
+    const { service } = serviceWith({
+      prisma: {
+        boq_lines: {
+          findFirst: jest.fn().mockResolvedValue(existing),
+          findMany: jest.fn().mockResolvedValue([]),
+          update,
+        },
+        estimates: { findUnique: findUniqueEstimate },
+      },
+    });
+
+    await service.updateLineQuantity('project_1', SCOPE, 'boq_line_1', {
+      quantity: 5,
+    });
+
+    expect(findUniqueEstimate).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalled();
+  });
+
+  it('allows editing a line that belongs to a DRAFT (not yet approved) estimate', async () => {
+    const existing = {
+      id: 'boq_line_1',
+      project_id: 'project_1',
+      estimate_id: 'estimate_1',
+      unit_rate_inr: 100,
+      wastage_percent: 0,
+      margin_percent: 0,
+      discount_percent: 0,
+    };
+    const update = jest.fn().mockResolvedValue(existing);
+    const { service } = serviceWith({
+      prisma: {
+        boq_lines: {
+          findFirst: jest.fn().mockResolvedValue(existing),
+          findMany: jest.fn().mockResolvedValue([]),
+          update,
+        },
+        estimates: {
+          findUnique: jest.fn().mockResolvedValue({ status: 'DRAFT' }),
+        },
+      },
+    });
+
+    await service.updateLineQuantity('project_1', SCOPE, 'boq_line_1', {
+      quantity: 5,
+    });
+
+    expect(update).toHaveBeenCalled();
   });
 });
