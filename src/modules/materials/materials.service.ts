@@ -51,6 +51,9 @@ export class MaterialsService {
     organizationId: string,
     actorUserId?: string,
   ): Promise<materials> {
+    if (dto.supplierId) {
+      await this.getOwnedSupplierOrThrow(dto.supplierId, organizationId);
+    }
     const created = await this.prisma.materials.create({
       data: {
         id: `material_${randomUUID()}`,
@@ -61,6 +64,16 @@ export class MaterialsService {
         rate_inr: dto.rateInr,
         selected: dto.selected ?? 0,
         description: dto.description ?? '',
+        item_type: dto.itemType ?? 'MATERIAL',
+        hsn_sac_code: dto.hsnSacCode,
+        supplier_id: dto.supplierId,
+      },
+    });
+    await this.prisma.material_rates.create({
+      data: {
+        id: `material_rate_${randomUUID()}`,
+        material_id: created.id,
+        rate_inr: created.rate_inr,
       },
     });
     await this.auditLogService.record({
@@ -81,6 +94,15 @@ export class MaterialsService {
     actorUserId?: string,
   ): Promise<materials> {
     const before = await this.getOwnedOrThrow(id, organizationId);
+    if (dto.supplierId) {
+      await this.getOwnedSupplierOrThrow(dto.supplierId, organizationId);
+    }
+    // A rate change here is a direct catalog edit, not a new priced quote, so
+    // it's recorded as history the same way addRate() does rather than
+    // silently drifting the two out of sync.
+    if (dto.rateInr !== undefined && dto.rateInr !== before.rate_inr) {
+      await this.recordRateChange(id, dto.rateInr);
+    }
     // organization_id is repeated in the write, not just the lookup above: the
     // tenant scope has to live in the statement that mutates, so a row that
     // stops being ours between the two can only miss (P2025 -> 404).
@@ -93,6 +115,9 @@ export class MaterialsService {
         rate_inr: dto.rateInr,
         selected: dto.selected,
         description: dto.description,
+        item_type: dto.itemType,
+        hsn_sac_code: dto.hsnSacCode,
+        supplier_id: dto.supplierId,
       },
     });
     await this.auditLogService.record({
@@ -105,6 +130,73 @@ export class MaterialsService {
       afterJson: updated,
     });
     return updated;
+  }
+
+  // Rate history is append-only: the previously open-ended row is closed
+  // (effective_to = now) and a new one starts, rather than editing rate_inr
+  // in place — mirrors how material_rates is described in the product spec
+  // ("rates have effective_from/effective_to").
+  async addRate(
+    id: string,
+    organizationId: string,
+    rateInr: number,
+    actorUserId?: string,
+  ): Promise<materials> {
+    await this.getOwnedOrThrow(id, organizationId);
+    await this.recordRateChange(id, rateInr);
+    const updated = await this.prisma.materials.update({
+      where: { id, organization_id: organizationId },
+      data: { rate_inr: rateInr },
+    });
+    await this.auditLogService.record({
+      actorUserId,
+      organizationId,
+      action: 'material.rate.add',
+      resourceType: 'material_rates',
+      resourceId: id,
+      afterJson: { rateInr },
+    });
+    return updated;
+  }
+
+  listRates(id: string, organizationId: string) {
+    return this.getOwnedOrThrow(id, organizationId).then(() =>
+      this.prisma.material_rates.findMany({
+        where: { material_id: id },
+        orderBy: { effective_from: 'desc' },
+      }),
+    );
+  }
+
+  private async recordRateChange(
+    materialId: string,
+    rateInr: number,
+  ): Promise<void> {
+    const now = new Date();
+    await this.prisma.material_rates.updateMany({
+      where: { material_id: materialId, effective_to: null },
+      data: { effective_to: now },
+    });
+    await this.prisma.material_rates.create({
+      data: {
+        id: `material_rate_${randomUUID()}`,
+        material_id: materialId,
+        rate_inr: rateInr,
+        effective_from: now,
+      },
+    });
+  }
+
+  private async getOwnedSupplierOrThrow(
+    supplierId: string,
+    organizationId: string,
+  ): Promise<void> {
+    const supplier = await this.prisma.suppliers.findFirst({
+      where: { id: supplierId, organization_id: organizationId },
+    });
+    if (!supplier) {
+      throw new NotFoundException(`Supplier ${supplierId} not found`);
+    }
   }
 
   async remove(

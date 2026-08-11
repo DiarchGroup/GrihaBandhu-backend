@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -7,6 +8,14 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+
+export const MATERIAL_ITEM_TYPES = [
+  'MATERIAL',
+  'LABOR',
+  'EQUIPMENT',
+  'PACKAGE',
+] as const;
+export type MaterialItemType = (typeof MATERIAL_ITEM_TYPES)[number];
 
 export class CreateMaterialDto {
   @ApiProperty({ example: 'Ultratech OPC 53 Grade Cement' })
@@ -42,4 +51,19 @@ export class CreateMaterialDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @ApiPropertyOptional({ enum: MATERIAL_ITEM_TYPES, example: 'MATERIAL' })
+  @IsOptional()
+  @IsIn(MATERIAL_ITEM_TYPES)
+  itemType?: MaterialItemType;
+
+  @ApiPropertyOptional({ example: '2523' })
+  @IsOptional()
+  @IsString()
+  hsnSacCode?: string;
+
+  @ApiPropertyOptional({ example: 'supplier_abc123' })
+  @IsOptional()
+  @IsString()
+  supplierId?: string;
 }

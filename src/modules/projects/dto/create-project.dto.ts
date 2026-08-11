@@ -68,4 +68,12 @@ export class CreateProjectDto {
   @IsOptional()
   @IsString()
   alertText?: string;
+
+  // Place of supply for GST intra-/inter-state determination (Phase 4) —
+  // the project's physical site location, not the organization's
+  // registered address (see BoqTotalsService).
+  @ApiPropertyOptional({ example: 'Maharashtra' })
+  @IsOptional()
+  @IsString()
+  siteState?: string;
 }
