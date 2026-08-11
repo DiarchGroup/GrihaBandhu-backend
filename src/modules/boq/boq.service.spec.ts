@@ -199,4 +199,21 @@ describe('BoqService addLine/removeLine', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(findFirst).not.toHaveBeenCalled();
   });
+
+  it('getBoqForProject only includes APPROVED lines, excluding draft estimate items', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const { service } = serviceWith({
+      prisma: { boq_lines: { findMany } },
+    });
+
+    await service.getBoqForProject('project_1', SCOPE);
+
+    const [[findManyArgs]] = findMany.mock.calls as [
+      [Prisma.boq_linesFindManyArgs],
+    ];
+    expect(findManyArgs.where).toEqual({
+      project_id: 'project_1',
+      status: 'APPROVED',
+    });
+  });
 });

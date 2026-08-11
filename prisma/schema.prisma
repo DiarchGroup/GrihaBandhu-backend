@@ -12,18 +12,45 @@ model boq_lines {
   id            String     @id
   project_id    String
   material_id   String?
+  estimate_id   String?
   label         String
   category      String
   quantity      Float
   unit_rate_inr Int
   unit          String
+  // Existing rows default to APPROVED so today's GET /boq totals keep
+  // including every pre-existing line unchanged. Only estimate draft items
+  // (Phase 2) are created as DRAFT, and stay out of buildBoqResponse()'s
+  // totals until an estimate is approved (Phase 6).
+  status        String     @default("APPROVED")
   sort_order    Int        @default(0)
   created_at    DateTime   @default(now())
   updated_at    DateTime   @updatedAt
   materials     materials? @relation(fields: [material_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   projects      projects   @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estimates     estimates? @relation(fields: [estimate_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([project_id, sort_order])
+  @@index([estimate_id, sort_order])
+}
+
+// A draft/approved wrapper around a set of boq_lines (spec 4.3 row 2:
+// "Estimate draft stores selected item IDs and free-text custom items").
+// No approval action exists yet (Phase 6) — status stays DRAFT for
+// everything created in Phase 2; the column exists now so later phases are
+// additive, not a rewrite.
+model estimates {
+  id          String    @id
+  project_id  String
+  version     Int       @default(1)
+  status      String    @default("DRAFT")
+  approved_by String?
+  approved_at DateTime?
+  created_at  DateTime  @default(now())
+  projects    projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  boq_lines   boq_lines[]
+
+  @@index([project_id, status])
 }
 
 model contact_messages {
@@ -247,6 +274,7 @@ model projects {
   alert_text         String
   organizations      organizations        @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   boq_lines          boq_lines[]
+  estimates          estimates[]
   design_documents   design_documents[]
   design_revisions   design_revisions[]
   milestones         milestones[]

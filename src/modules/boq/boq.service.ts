@@ -19,8 +19,12 @@ export class BoqService {
   ) {}
 
   private async buildBoqResponse(projectId: string) {
+    // Draft estimate items (Phase 2, status: 'DRAFT') are excluded — they
+    // only join the BOQ once an estimate is approved (Phase 6). Every
+    // pre-existing row defaults to 'APPROVED', so this filter changes
+    // nothing for data written before this change.
     const lines = await this.prisma.boq_lines.findMany({
-      where: { project_id: projectId },
+      where: { project_id: projectId, status: 'APPROVED' },
       orderBy: { sort_order: 'asc' },
     });
 
