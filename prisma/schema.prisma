@@ -18,8 +18,12 @@ model boq_lines {
   unit_rate_inr Int
   unit          String
   sort_order    Int        @default(0)
+  created_at    DateTime   @default(now())
+  updated_at    DateTime   @updatedAt
   materials     materials? @relation(fields: [material_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   projects      projects   @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([project_id, sort_order])
 }
 
 model contact_messages {
@@ -65,18 +69,69 @@ model franchise_applications {
 }
 
 model materials {
-  id              String         @id
+  id              String           @id
   organization_id String?
   name            String
   category        String
   unit            String
   rate_inr        Int
-  selected        Int            @default(0)
-  description     String         @default("")
+  selected        Int              @default(0)
+  description     String           @default("")
+  item_type       String           @default("MATERIAL")
+  hsn_sac_code    String?
+  supplier_id     String?
   boq_lines       boq_lines[]
-  organizations   organizations? @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  material_rates  material_rates[]
+  organizations   organizations?   @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  suppliers       suppliers?       @relation(fields: [supplier_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([organization_id, category])
+  @@index([supplier_id])
+}
+
+// Descriptive catalog metadata only (name/contact) — no ordering/procurement
+// workflow. organization_id is required, not nullable: unlike materials,
+// suppliers has no shared/platform-wide concept in the spec.
+model suppliers {
+  id              String      @id
+  organization_id String
+  name            String
+  contact_info    String      @default("")
+  created_at      DateTime    @default(now())
+  materials       materials[]
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([organization_id])
+}
+
+// Append-only rate history for a material. materials.rate_inr stays the
+// synced "current price" so every existing reader (BoqService.addLine, GET
+// /materials) keeps working unchanged; this table is additive, not a
+// replacement. Creating a new rate closes the prior open-ended row
+// (effective_to = now) rather than updating it in place.
+model material_rates {
+  id             String    @id
+  material_id    String
+  rate_inr       Int
+  effective_from DateTime  @default(now())
+  effective_to   DateTime?
+  materials      materials @relation(fields: [material_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([material_id, effective_from])
+}
+
+// National HSN/SAC tax schedule — NOT organization-scoped, since a GST rate
+// for a given code is government-mandated and shared by every tenant. Managed
+// by platform admins only (see GstRatesController) so no single organization
+// admin can alter tax data that every other organization's estimates rely on.
+model gst_rates {
+  id             String    @id
+  hsn_sac_code   String
+  rate_percent   Int
+  effective_from DateTime  @default(now())
+  effective_to   DateTime?
+
+  @@index([hsn_sac_code, effective_from])
 }
 
 model milestones {
@@ -217,6 +272,7 @@ model organizations {
   projects   projects[]
   audit_logs audit_logs[]
   materials  materials[]
+  suppliers  suppliers[]
 }
 
 model audit_logs {
