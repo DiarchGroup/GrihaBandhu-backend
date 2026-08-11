@@ -36,6 +36,10 @@ model boq_lines {
   calculation_version Int      @default(1)
   rate_snapshot_json  Json?
   taxable_amount_inr  Int?
+  // Copied from materials.hsn_sac_code at creation for a catalog pick, or
+  // staff-supplied for a free-text custom item (Phase 4). Null means GST
+  // falls back to the flat rate — see GstCalculatorService.
+  hsn_sac_code  String?
   sort_order    Int        @default(0)
   created_at    DateTime   @default(now())
   updated_at    DateTime   @updatedAt
@@ -285,6 +289,10 @@ model projects {
   total_budget_inr   Int
   last_updated_at    String
   alert_text         String
+  // Place of supply for GST intra-/inter-state determination (Phase 4) —
+  // the project's physical site location, not the billing organization's
+  // registered address.
+  site_state         String?
   organizations      organizations        @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   boq_lines          boq_lines[]
   estimates          estimates[]
@@ -308,6 +316,9 @@ model projects {
 model organizations {
   id         String       @id
   name       String
+  // Supplier's registered state for GST intra-/inter-state determination
+  // (Phase 4) — compared against the project's site_state.
+  state      String?
   created_at DateTime     @default(now())
   updated_at DateTime     @updatedAt
   projects   projects[]

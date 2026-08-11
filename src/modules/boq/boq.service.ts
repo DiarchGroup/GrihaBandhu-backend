@@ -7,10 +7,9 @@ import { ProjectAccessScope } from '../../infrastructure/authorization/project-a
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { MaterialsService } from '../materials/materials.service';
 import { BoqCalculatorService } from './boq-calculator.service';
+import { BoqTotalsService } from './boq-totals.service';
 import { CreateBoqLineDto } from './dto/create-boq-line.dto';
 import { UpdateBoqLineDto } from './dto/update-boq-line.dto';
-
-const GST_RATE = 0.18;
 
 @Injectable()
 export class BoqService {
@@ -20,6 +19,7 @@ export class BoqService {
     private readonly auditLogService: AuditLogService,
     private readonly materialsService: MaterialsService,
     private readonly boqCalculator: BoqCalculatorService,
+    private readonly boqTotals: BoqTotalsService,
   ) {}
 
   private async buildBoqResponse(projectId: string) {
@@ -32,22 +32,9 @@ export class BoqService {
       orderBy: { sort_order: 'asc' },
     });
 
-    // Subtotal is always recomputed from each line's current columns (not
-    // read from the stored taxable_amount_inr snapshot) — see the schema
-    // comment on boq_lines.
-    const subtotal = this.boqCalculator.subtotalFor(
-      lines.map((line) => ({
-        quantity: line.quantity,
-        unitRateInr: line.unit_rate_inr,
-        wastagePercent: line.wastage_percent,
-        marginPercent: line.margin_percent,
-        discountPercent: line.discount_percent,
-      })),
-    );
-    const gst = Math.round(subtotal * GST_RATE);
-    const grandTotal = subtotal + gst;
+    const totals = await this.boqTotals.computeTotals(projectId, lines);
 
-    return { lines, subtotal, gst, grandTotal };
+    return { lines, ...totals };
   }
 
   async getBoqForProject(projectId: string, scope: ProjectAccessScope) {
@@ -174,6 +161,7 @@ export class BoqService {
         taxable_amount_inr: taxableAmountInr,
         calculation_version: calculationVersion,
         rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
+        hsn_sac_code: material.hsn_sac_code,
       },
     });
 

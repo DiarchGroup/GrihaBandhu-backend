@@ -41,6 +41,26 @@ export class OrganizationsService {
     }));
   }
 
+  async updateState(
+    organizationId: string,
+    state: string,
+    actorUserId?: string,
+  ): Promise<organizations> {
+    const updated = await this.prisma.organizations.update({
+      where: { id: organizationId },
+      data: { state },
+    });
+    await this.auditLogService.record({
+      actorUserId,
+      organizationId,
+      action: 'organization.update_state',
+      resourceType: 'organizations',
+      resourceId: organizationId,
+      afterJson: { state },
+    });
+    return updated;
+  }
+
   upsertFromWorkos(data: { id: string; name: string }): Promise<organizations> {
     return this.prisma.organizations.upsert({
       where: { id: data.id },

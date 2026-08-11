@@ -27,6 +27,17 @@ export class GstRatesService {
     return rate;
   }
 
+  // The currently-active rate for a code — create() guarantees at most one
+  // open-ended (effective_to: null) row per code, so this is the row a
+  // calculator should apply "as of now." Returns null (not a 404) when no
+  // rate has ever been configured for the code — GstCalculatorService treats
+  // that as "fall back to the flat rate," not an error.
+  findApplicable(hsnSacCode: string): Promise<gst_rates | null> {
+    return this.prisma.gst_rates.findFirst({
+      where: { hsn_sac_code: hsnSacCode, effective_to: null },
+    });
+  }
+
   // Not organization-scoped: an HSN/SAC rate is a national tax figure shared
   // by every tenant, so — like addRate() on materials — a new entry closes
   // the prior open-ended one for the same code rather than editing it.

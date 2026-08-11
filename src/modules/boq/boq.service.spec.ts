@@ -3,9 +3,12 @@ import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { GstRatesService } from '../gst-rates/gst-rates.service';
 import { MaterialsService } from '../materials/materials.service';
 import { BoqCalculatorService } from './boq-calculator.service';
+import { BoqTotalsService } from './boq-totals.service';
 import { BoqService } from './boq.service';
+import { GstCalculatorService } from './gst-calculator.service';
 
 const SCOPE = { type: 'ALL' as const };
 const PROJECT = { id: 'project_1', organization_id: 'org_1' };
@@ -15,12 +18,26 @@ const MATERIAL = {
   category: 'cement',
   unit: 'bag',
   rate_inr: 420,
+  hsn_sac_code: '2523',
+};
+// Zero-everything stub: BoqTotalsService's own logic (state resolution, GST
+// splitting, aggregation) is tested in boq-totals.service.spec.ts and
+// gst-calculator.service.spec.ts — BoqService's tests only need to know
+// buildBoqResponse() spreads whatever this returns into the response.
+const ZERO_TOTALS = {
+  subtotal: 0,
+  cgst: 0,
+  sgst: 0,
+  igst: 0,
+  gst: 0,
+  grandTotal: 0,
 };
 
 function serviceWith(overrides: {
   prisma?: Partial<Record<string, unknown>>;
   getAccessibleProject?: jest.Mock;
   findOneMaterial?: jest.Mock;
+  boqTotals?: BoqTotalsService;
 }) {
   const auditRecord = jest.fn();
   const audit = { record: auditRecord } as unknown as AuditLogService;
@@ -35,6 +52,11 @@ function serviceWith(overrides: {
     findOne: findOneMaterial,
   } as unknown as MaterialsService;
   const prisma = (overrides.prisma ?? {}) as unknown as PrismaService;
+  const boqTotals =
+    overrides.boqTotals ??
+    ({
+      computeTotals: jest.fn().mockResolvedValue(ZERO_TOTALS),
+    } as unknown as BoqTotalsService);
 
   const service = new BoqService(
     prisma,
@@ -42,6 +64,7 @@ function serviceWith(overrides: {
     audit,
     materialsService,
     new BoqCalculatorService(),
+    boqTotals,
   );
   return {
     service,
@@ -52,7 +75,7 @@ function serviceWith(overrides: {
 }
 
 describe('BoqService addLine/removeLine', () => {
-  it('addLine derives label/category/unit/rate from the material, not the DTO', async () => {
+  it('addLine derives label/category/unit/rate/hsn_sac_code from the material, not the DTO', async () => {
     const create = jest.fn((args: Prisma.boq_linesCreateArgs) =>
       Promise.resolve({ ...args.data }),
     );
@@ -78,6 +101,7 @@ describe('BoqService addLine/removeLine', () => {
     expect(createArgs.data.category).toBe(MATERIAL.category);
     expect(createArgs.data.unit).toBe(MATERIAL.unit);
     expect(createArgs.data.unit_rate_inr).toBe(MATERIAL.rate_inr);
+    expect(createArgs.data.hsn_sac_code).toBe(MATERIAL.hsn_sac_code);
     expect(createArgs.data.sort_order).toBe(0);
     expect(auditRecord).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'boq.add_line' }),
@@ -275,25 +299,70 @@ describe('BoqService addLine/removeLine', () => {
     });
   });
 
-  it('getBoqForProject computes subtotal/gst/grandTotal from wastage/margin/discount, not raw quantity * rate', async () => {
-    const lines = [
-      {
-        quantity: 10,
-        unit_rate_inr: 100,
-        wastage_percent: 10,
-        margin_percent: 0,
-        discount_percent: 0,
-      },
-    ];
+  it('getBoqForProject spreads whatever BoqTotalsService.computeTotals returns', async () => {
+    const totals = {
+      subtotal: 1000,
+      cgst: 90,
+      sgst: 90,
+      igst: 0,
+      gst: 180,
+      grandTotal: 1180,
+    };
+    const boqTotals = {
+      computeTotals: jest.fn().mockResolvedValue(totals),
+    } as unknown as BoqTotalsService;
     const { service } = serviceWith({
-      prisma: { boq_lines: { findMany: jest.fn().mockResolvedValue(lines) } },
+      prisma: { boq_lines: { findMany: jest.fn().mockResolvedValue([]) } },
+      boqTotals,
     });
 
     const result = await service.getBoqForProject('project_1', SCOPE);
 
-    expect(result.subtotal).toBe(1100); // 10 * 1.1 * 100
-    expect(result.gst).toBe(Math.round(1100 * 0.18));
-    expect(result.grandTotal).toBe(1100 + Math.round(1100 * 0.18));
+    expect(result).toMatchObject(totals);
+  });
+
+  it('end to end: real BoqTotalsService+GstCalculatorService resolve intra-state CGST/SGST from the project/organization state', async () => {
+    const lines = [
+      {
+        quantity: 10,
+        unit_rate_inr: 100,
+        wastage_percent: 0,
+        margin_percent: 0,
+        discount_percent: 0,
+        hsn_sac_code: null,
+      },
+    ];
+    const gstRatesService = {
+      findApplicable: jest.fn().mockResolvedValue(null),
+    } as unknown as GstRatesService;
+    const boqTotals = new BoqTotalsService(
+      {
+        projects: {
+          findUnique: jest.fn().mockResolvedValue({
+            organization_id: 'org_1',
+            site_state: 'Maharashtra',
+          }),
+        },
+        organizations: {
+          findUnique: jest.fn().mockResolvedValue({ state: 'Maharashtra' }),
+        },
+      } as unknown as PrismaService,
+      new BoqCalculatorService(),
+      new GstCalculatorService(gstRatesService),
+    );
+    const { service } = serviceWith({
+      prisma: { boq_lines: { findMany: jest.fn().mockResolvedValue(lines) } },
+      boqTotals,
+    });
+
+    const result = await service.getBoqForProject('project_1', SCOPE);
+
+    expect(result.subtotal).toBe(1000);
+    expect(result.cgst).toBe(90);
+    expect(result.sgst).toBe(90);
+    expect(result.igst).toBe(0);
+    expect(result.gst).toBe(180);
+    expect(result.grandTotal).toBe(1180);
   });
 });
 

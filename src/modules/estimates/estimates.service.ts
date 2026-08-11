@@ -11,6 +11,7 @@ import { ProjectAccessScope } from '../../infrastructure/authorization/project-a
 import { Prisma, boq_lines, estimates } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { BoqCalculatorService } from '../boq/boq-calculator.service';
+import { BoqTotalsService } from '../boq/boq-totals.service';
 import { MaterialsService } from '../materials/materials.service';
 import { AddEstimateItemDto } from './dto/add-estimate-item.dto';
 
@@ -22,6 +23,7 @@ export class EstimatesService {
     private readonly auditLogService: AuditLogService,
     private readonly materialsService: MaterialsService,
     private readonly boqCalculator: BoqCalculatorService,
+    private readonly boqTotals: BoqTotalsService,
   ) {}
 
   async createDraft(
@@ -71,8 +73,7 @@ export class EstimatesService {
   ) {
     await this.projectAccessResolver.getAccessibleProject(projectId, scope);
     const estimate = await this.getOwnedOrThrow(projectId, estimateId);
-    const items = await this.itemsFor(estimateId);
-    return { ...estimate, items };
+    return this.withTotals(projectId, estimate);
   }
 
   async addItem(
@@ -146,6 +147,7 @@ export class EstimatesService {
           taxable_amount_inr: taxableAmountInr,
           calculation_version: calculationVersion,
           rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
+          hsn_sac_code: dto.customHsnSacCode,
         },
       });
     } else {
@@ -183,6 +185,7 @@ export class EstimatesService {
           taxable_amount_inr: taxableAmountInr,
           calculation_version: calculationVersion,
           rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
+          hsn_sac_code: material.hsn_sac_code,
         },
       });
     }
@@ -197,7 +200,7 @@ export class EstimatesService {
       afterJson: created,
     });
 
-    return { ...estimate, items: await this.itemsFor(estimateId) };
+    return this.withTotals(projectId, estimate);
   }
 
   async removeItem(
@@ -235,7 +238,7 @@ export class EstimatesService {
       beforeJson: existing,
     });
 
-    return { ...estimate, items: await this.itemsFor(estimateId) };
+    return this.withTotals(projectId, estimate);
   }
 
   private itemsFor(estimateId: string) {
@@ -243,6 +246,16 @@ export class EstimatesService {
       where: { estimate_id: estimateId },
       orderBy: { sort_order: 'asc' },
     });
+  }
+
+  // Rolls up itemized cost + GST (Phases 3/4) for a draft estimate exactly
+  // like BoqService.buildBoqResponse does for the approved BOQ — a draft is
+  // just as much a set of boq_lines, and a PM/client should see real totals
+  // before approving, not just a bare item list.
+  private async withTotals(projectId: string, estimate: estimates) {
+    const items = await this.itemsFor(estimate.id);
+    const totals = await this.boqTotals.computeTotals(projectId, items);
+    return { ...estimate, items, ...totals };
   }
 
   private assertDraft(estimate: estimates): void {

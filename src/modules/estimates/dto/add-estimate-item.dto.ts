@@ -51,6 +51,11 @@ export class AddEstimateItemDto {
   @Min(0)
   customRateInr?: number;
 
+  @ApiPropertyOptional({ example: '9954' })
+  @IsOptional()
+  @IsString()
+  customHsnSacCode?: string;
+
   @ApiPropertyOptional({ example: 12.5 })
   @IsNumber()
   @Min(0.01)

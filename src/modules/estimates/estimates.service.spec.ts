@@ -8,6 +8,7 @@ import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { BoqCalculatorService } from '../boq/boq-calculator.service';
+import { BoqTotalsService } from '../boq/boq-totals.service';
 import { MaterialsService } from '../materials/materials.service';
 import { EstimatesService } from './estimates.service';
 
@@ -26,6 +27,18 @@ const MATERIAL = {
   category: 'cement',
   unit: 'bag',
   rate_inr: 420,
+  hsn_sac_code: '2523',
+};
+// BoqTotalsService's own logic is tested in boq-totals.service.spec.ts —
+// EstimatesService's tests only need to know withTotals() spreads whatever
+// this returns alongside the items list.
+const ZERO_TOTALS = {
+  subtotal: 0,
+  cgst: 0,
+  sgst: 0,
+  igst: 0,
+  gst: 0,
+  grandTotal: 0,
 };
 
 function serviceWith(overrides: {
@@ -46,6 +59,9 @@ function serviceWith(overrides: {
     findOne: findOneMaterial,
   } as unknown as MaterialsService;
   const prisma = (overrides.prisma ?? {}) as unknown as PrismaService;
+  const boqTotals = {
+    computeTotals: jest.fn().mockResolvedValue(ZERO_TOTALS),
+  } as unknown as BoqTotalsService;
 
   const service = new EstimatesService(
     prisma,
@@ -53,6 +69,7 @@ function serviceWith(overrides: {
     audit,
     materialsService,
     new BoqCalculatorService(),
+    boqTotals,
   );
   return { service, auditRecord, getAccessibleProject, findOneMaterial };
 }
@@ -227,6 +244,7 @@ describe('EstimatesService.addItem', () => {
     expect(createArgs.data.status).toBe('DRAFT');
     expect(createArgs.data.taxable_amount_inr).toBe(10 * MATERIAL.rate_inr);
     expect(createArgs.data.calculation_version).toBe(1);
+    expect(createArgs.data.hsn_sac_code).toBe(MATERIAL.hsn_sac_code);
     expect(auditRecord).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'estimate.add_item' }),
     );
@@ -252,6 +270,7 @@ describe('EstimatesService.addItem', () => {
       customCategory: 'sitework',
       customUnit: 'lot',
       customRateInr: 15000,
+      customHsnSacCode: '9954',
       quantity: 1,
     });
 
@@ -260,6 +279,7 @@ describe('EstimatesService.addItem', () => {
     expect(createArgs.data.unit_rate_inr).toBe(15000);
     expect(createArgs.data.material_id).toBeUndefined();
     expect(createArgs.data.taxable_amount_inr).toBe(15000);
+    expect(createArgs.data.hsn_sac_code).toBe('9954');
     expect(findOneMaterial).not.toHaveBeenCalled();
     expect(auditRecord).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'estimate.add_custom_item' }),

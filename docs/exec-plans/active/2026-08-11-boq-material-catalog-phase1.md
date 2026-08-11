@@ -93,10 +93,10 @@ built. No existing BOQ or materials behavior changes.
 
 ## Verification
 
-| Command or check | Result |
-| ----------------- | ------ |
-| `pnpm verify` | Pass (harness, format, lint, build, 122/122 tests) |
-| `pnpm prisma:generate` | Pass |
+| Command or check                                            | Result                                                                                                |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `pnpm verify`                                               | Pass (harness, format, lint, build, 122/122 tests)                                                    |
+| `pnpm prisma:generate`                                      | Pass                                                                                                  |
 | `pnpm prisma:migrate` (creates + applies the dev migration) | **Not run** — pending confirmation the configured `DATABASE_URL` is safe to run `migrate dev` against |
 
 ## Handoff
