@@ -8,8 +8,9 @@ import {
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
-import { boq_lines, estimates } from '../../generated/prisma/client';
+import { Prisma, boq_lines, estimates } from '../../generated/prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { BoqCalculatorService } from '../boq/boq-calculator.service';
 import { MaterialsService } from '../materials/materials.service';
 import { AddEstimateItemDto } from './dto/add-estimate-item.dto';
 
@@ -20,6 +21,7 @@ export class EstimatesService {
     private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly auditLogService: AuditLogService,
     private readonly materialsService: MaterialsService,
+    private readonly boqCalculator: BoqCalculatorService,
   ) {}
 
   async createDraft(
@@ -112,9 +114,20 @@ export class EstimatesService {
     }
 
     const sortOrder = await this.nextSortOrder(estimateId);
+    const wastagePercent = dto.wastagePercent ?? 0;
+    const marginPercent = dto.marginPercent ?? 0;
+    const discountPercent = dto.discountPercent ?? 0;
 
     let created: boq_lines;
     if (isCustom) {
+      const { taxableAmountInr, calculationVersion, rateSnapshot } =
+        this.boqCalculator.computeLine({
+          quantity: dto.quantity,
+          unitRateInr: dto.customRateInr!,
+          wastagePercent,
+          marginPercent,
+          discountPercent,
+        });
       created = await this.prisma.boq_lines.create({
         data: {
           id: `boq_line_${randomUUID()}`,
@@ -127,6 +140,12 @@ export class EstimatesService {
           unit_rate_inr: dto.customRateInr!,
           unit: dto.customUnit!,
           sort_order: sortOrder,
+          wastage_percent: wastagePercent,
+          margin_percent: marginPercent,
+          discount_percent: discountPercent,
+          taxable_amount_inr: taxableAmountInr,
+          calculation_version: calculationVersion,
+          rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
         },
       });
     } else {
@@ -137,6 +156,14 @@ export class EstimatesService {
       const material = await this.materialsService.findOne(dto.materialId!, {
         organizationId: project.organization_id,
       });
+      const { taxableAmountInr, calculationVersion, rateSnapshot } =
+        this.boqCalculator.computeLine({
+          quantity: dto.quantity,
+          unitRateInr: material.rate_inr,
+          wastagePercent,
+          marginPercent,
+          discountPercent,
+        });
       created = await this.prisma.boq_lines.create({
         data: {
           id: `boq_line_${randomUUID()}`,
@@ -150,6 +177,12 @@ export class EstimatesService {
           unit_rate_inr: material.rate_inr,
           unit: material.unit,
           sort_order: sortOrder,
+          wastage_percent: wastagePercent,
+          margin_percent: marginPercent,
+          discount_percent: discountPercent,
+          taxable_amount_inr: taxableAmountInr,
+          calculation_version: calculationVersion,
+          rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
         },
       });
     }

@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { MaterialsService } from '../materials/materials.service';
+import { BoqCalculatorService } from './boq-calculator.service';
 import { CreateBoqLineDto } from './dto/create-boq-line.dto';
+import { UpdateBoqLineDto } from './dto/update-boq-line.dto';
 
 const GST_RATE = 0.18;
 
@@ -16,6 +19,7 @@ export class BoqService {
     private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly auditLogService: AuditLogService,
     private readonly materialsService: MaterialsService,
+    private readonly boqCalculator: BoqCalculatorService,
   ) {}
 
   private async buildBoqResponse(projectId: string) {
@@ -28,9 +32,17 @@ export class BoqService {
       orderBy: { sort_order: 'asc' },
     });
 
-    const subtotal = lines.reduce(
-      (sum, line) => sum + line.quantity * line.unit_rate_inr,
-      0,
+    // Subtotal is always recomputed from each line's current columns (not
+    // read from the stored taxable_amount_inr snapshot) — see the schema
+    // comment on boq_lines.
+    const subtotal = this.boqCalculator.subtotalFor(
+      lines.map((line) => ({
+        quantity: line.quantity,
+        unitRateInr: line.unit_rate_inr,
+        wastagePercent: line.wastage_percent,
+        marginPercent: line.margin_percent,
+        discountPercent: line.discount_percent,
+      })),
     );
     const gst = Math.round(subtotal * GST_RATE);
     const grandTotal = subtotal + gst;
@@ -49,7 +61,7 @@ export class BoqService {
     projectId: string,
     scope: ProjectAccessScope,
     lineId: string,
-    quantity: number,
+    dto: UpdateBoqLineDto,
     actorUserId?: string,
   ) {
     const project = await this.projectAccessResolver.getAccessibleProject(
@@ -57,15 +69,41 @@ export class BoqService {
       scope,
     );
 
-    const result = await this.prisma.boq_lines.updateMany({
+    const existing = await this.prisma.boq_lines.findFirst({
       where: { id: lineId, project_id: projectId },
-      data: { quantity },
     });
-    if (result.count === 0) {
+    if (!existing) {
       throw new NotFoundException(
         `BOQ line ${lineId} not found in project ${projectId}`,
       );
     }
+
+    // wastage/margin/discount are optional on the DTO — an unspecified field
+    // keeps the line's current value rather than resetting to 0.
+    const wastagePercent = dto.wastagePercent ?? existing.wastage_percent;
+    const marginPercent = dto.marginPercent ?? existing.margin_percent;
+    const discountPercent = dto.discountPercent ?? existing.discount_percent;
+    const { taxableAmountInr, calculationVersion, rateSnapshot } =
+      this.boqCalculator.computeLine({
+        quantity: dto.quantity,
+        unitRateInr: existing.unit_rate_inr,
+        wastagePercent,
+        marginPercent,
+        discountPercent,
+      });
+
+    await this.prisma.boq_lines.update({
+      where: { id: lineId },
+      data: {
+        quantity: dto.quantity,
+        wastage_percent: wastagePercent,
+        margin_percent: marginPercent,
+        discount_percent: discountPercent,
+        taxable_amount_inr: taxableAmountInr,
+        calculation_version: calculationVersion,
+        rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
+      },
+    });
 
     await this.auditLogService.record({
       actorUserId,
@@ -74,7 +112,12 @@ export class BoqService {
       action: 'boq.update_quantity',
       resourceType: 'boq_lines',
       resourceId: lineId,
-      afterJson: { quantity },
+      afterJson: {
+        quantity: dto.quantity,
+        wastagePercent,
+        marginPercent,
+        discountPercent,
+      },
     });
 
     return this.buildBoqResponse(projectId);
@@ -102,6 +145,17 @@ export class BoqService {
     });
 
     const sortOrder = await this.nextSortOrder(projectId);
+    const wastagePercent = dto.wastagePercent ?? 0;
+    const marginPercent = dto.marginPercent ?? 0;
+    const discountPercent = dto.discountPercent ?? 0;
+    const { taxableAmountInr, calculationVersion, rateSnapshot } =
+      this.boqCalculator.computeLine({
+        quantity: dto.quantity,
+        unitRateInr: material.rate_inr,
+        wastagePercent,
+        marginPercent,
+        discountPercent,
+      });
 
     const created = await this.prisma.boq_lines.create({
       data: {
@@ -114,6 +168,12 @@ export class BoqService {
         unit_rate_inr: material.rate_inr, // server-derived, never client-supplied
         unit: material.unit,
         sort_order: sortOrder,
+        wastage_percent: wastagePercent,
+        margin_percent: marginPercent,
+        discount_percent: discountPercent,
+        taxable_amount_inr: taxableAmountInr,
+        calculation_version: calculationVersion,
+        rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
       },
     });
 

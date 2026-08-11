@@ -96,6 +96,7 @@ describe('Estimates Phase 2 (e2e, real database)', () => {
     expect(result.items).toHaveLength(1);
     expect(result.items[0].unit_rate_inr).toBe(90);
     expect(result.items[0].status).toBe('DRAFT');
+    expect(result.items[0].taxable_amount_inr).toBe(900); // 10 * 90, 0% wastage/margin/discount
   });
 
   it('adds a free-text custom item with a staff-supplied rate', async () => {
@@ -146,5 +147,27 @@ describe('Estimates Phase 2 (e2e, real database)', () => {
 
     expect(list[0].id).toBe(second.id);
     expect(list[0].version).toBe(2);
+  });
+
+  it('applies wastage/margin/discount end to end through the direct BOQ add-line path, and the totals reflect it', async () => {
+    // 10 units * 1.10 (10% wastage) = 11 effective units * 90 = 990 base;
+    // +10% margin = 1089; -10% discount of 1089 = 108.9 -> 980.1, rounds to 980.
+    const boq = await boqService.addLine(projectId, SCOPE, {
+      materialId,
+      quantity: 10,
+      wastagePercent: 10,
+      marginPercent: 10,
+      discountPercent: 10,
+    });
+
+    const line = boq.lines.find((l) => l.wastage_percent === 10);
+    expect(line).toBeDefined();
+    expect(line!.taxable_amount_inr).toBe(980);
+    expect(line!.calculation_version).toBe(1);
+    expect(line!.rate_snapshot_json).toBeTruthy();
+    // subtotal is recomputed live from columns, not read from the stored
+    // snapshot — this confirms both paths agree.
+    expect(boq.subtotal).toBe(980);
+    expect(boq.gst).toBe(Math.round(980 * 0.18));
   });
 });

@@ -23,6 +23,19 @@ model boq_lines {
   // (Phase 2) are created as DRAFT, and stay out of buildBoqResponse()'s
   // totals until an estimate is approved (Phase 6).
   status        String     @default("APPROVED")
+  // Itemized cost inputs (Phase 3). All default to 0 so existing lines'
+  // taxable_amount recomputes identically to quantity * unit_rate_inr.
+  wastage_percent     Int      @default(0)
+  margin_percent      Int      @default(0)
+  discount_percent    Int      @default(0)
+  // Snapshot of the last calculation, written by BoqCalculatorService
+  // whenever a line's cost inputs change. Not read for live totals (those
+  // are always recomputed fresh — see BoqService.buildBoqResponse) so a
+  // NULL value on a pre-existing row is harmless; this is forward
+  // preparation for Phase 6's "lock rate snapshots on approval."
+  calculation_version Int      @default(1)
+  rate_snapshot_json  Json?
+  taxable_amount_inr  Int?
   sort_order    Int        @default(0)
   created_at    DateTime   @default(now())
   updated_at    DateTime   @updatedAt

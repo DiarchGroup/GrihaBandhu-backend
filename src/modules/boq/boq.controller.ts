@@ -47,7 +47,7 @@ export class BoqController {
       projectId,
       scope,
       lineId,
-      dto.quantity,
+      dto,
       currentUser?.id,
     );
   }
