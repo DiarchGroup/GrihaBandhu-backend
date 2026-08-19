@@ -35,6 +35,11 @@ export class ProjectsService {
         'projectManagerUserId must belong to an active member of this organization',
       );
     }
+    if ((dto.amountPaidInr ?? 0) > dto.totalBudgetInr) {
+      throw new BadRequestException(
+        'Amount paid cannot exceed the total budget',
+      );
+    }
 
     const clientUserId =
       await this.organizationMembership.findActiveMemberIdByEmail(
@@ -323,6 +328,16 @@ export class ProjectsService {
       id,
       scope,
     );
+
+    const resultingAmountPaidInr = dto.amountPaidInr ?? before.amount_paid_inr;
+    const resultingTotalBudgetInr =
+      dto.totalBudgetInr ?? before.total_budget_inr;
+    if (resultingAmountPaidInr > resultingTotalBudgetInr) {
+      throw new BadRequestException(
+        'Amount paid cannot exceed the total budget',
+      );
+    }
+
     const updated = await this.prisma.projects.update({
       where: { id },
       data: {
