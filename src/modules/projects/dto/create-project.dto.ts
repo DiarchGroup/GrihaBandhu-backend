@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsDateString,
   IsEmail,
   IsInt,
   IsOptional,
@@ -52,6 +53,20 @@ export class CreateProjectDto {
   @IsInt()
   @Min(0)
   daysRemaining?: number;
+
+  // Optional project schedule. Must be provided together (both or neither) —
+  // enforced in ProjectsService, not here, since it's a cross-field rule.
+  // When both are set, daysOnSite/daysRemaining above are derived from them
+  // instead of taken from manual input.
+  @ApiPropertyOptional({ example: '2026-01-15' })
+  @IsOptional()
+  @IsDateString()
+  startDate?: string;
+
+  @ApiPropertyOptional({ example: '2026-06-30' })
+  @IsOptional()
+  @IsDateString()
+  endDate?: string;
 
   @ApiPropertyOptional({ example: 0 })
   @IsOptional()

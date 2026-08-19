@@ -10,6 +10,14 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { UsersService } from '../users/users.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { UpdateProjectDto } from './dto/update-project.dto';
+import { computeProjectSchedule } from './project-schedule.util';
+
+interface ResolvedSchedule {
+  startDate: Date | null;
+  endDate: Date | null;
+  daysOnSite: number;
+  daysRemaining: number;
+}
 
 @Injectable()
 export class ProjectsService {
@@ -20,6 +28,56 @@ export class ProjectsService {
     private readonly organizationMembership: OrganizationMembershipService,
     private readonly usersService: UsersService,
   ) {}
+
+  // startDate/endDate must be provided together (both or neither). When both
+  // are present, daysOnSite/daysRemaining are derived from them rather than
+  // taken from manual input — that's the whole point of setting a schedule.
+  private resolveSchedule(
+    startDateInput: string | undefined,
+    endDateInput: string | undefined,
+    existingStartDate: Date | null,
+    existingEndDate: Date | null,
+    manualDaysOnSite: number | undefined,
+    manualDaysRemaining: number | undefined,
+  ): ResolvedSchedule {
+    const resultingStartDate =
+      startDateInput !== undefined
+        ? new Date(startDateInput)
+        : existingStartDate;
+    const resultingEndDate =
+      endDateInput !== undefined ? new Date(endDateInput) : existingEndDate;
+
+    if (!!resultingStartDate !== !!resultingEndDate) {
+      throw new BadRequestException(
+        'startDate and endDate must be provided together',
+      );
+    }
+
+    if (!resultingStartDate || !resultingEndDate) {
+      return {
+        startDate: null,
+        endDate: null,
+        daysOnSite: manualDaysOnSite ?? 0,
+        daysRemaining: manualDaysRemaining ?? 0,
+      };
+    }
+
+    if (resultingEndDate < resultingStartDate) {
+      throw new BadRequestException('endDate must be on or after startDate');
+    }
+
+    const schedule = computeProjectSchedule(
+      resultingStartDate,
+      resultingEndDate,
+      new Date(),
+    );
+    return {
+      startDate: resultingStartDate,
+      endDate: resultingEndDate,
+      daysOnSite: schedule.daysOnSite,
+      daysRemaining: schedule.daysRemaining,
+    };
+  }
 
   async create(
     dto: CreateProjectDto,
@@ -40,6 +98,14 @@ export class ProjectsService {
         'Amount paid cannot exceed the total budget',
       );
     }
+    const schedule = this.resolveSchedule(
+      dto.startDate,
+      dto.endDate,
+      null,
+      null,
+      dto.daysOnSite,
+      dto.daysRemaining,
+    );
 
     const clientUserId =
       await this.organizationMembership.findActiveMemberIdByEmail(
@@ -63,8 +129,10 @@ export class ProjectsService {
           project_name: dto.projectName,
           location: dto.location,
           progress_percent: dto.progressPercent ?? 0,
-          days_on_site: dto.daysOnSite ?? 0,
-          days_remaining: dto.daysRemaining ?? 0,
+          days_on_site: schedule.daysOnSite,
+          days_remaining: schedule.daysRemaining,
+          start_date: schedule.startDate,
+          end_date: schedule.endDate,
           amount_paid_inr: dto.amountPaidInr ?? 0,
           total_budget_inr: dto.totalBudgetInr,
           last_updated_at: new Date().toISOString(),
@@ -337,6 +405,16 @@ export class ProjectsService {
         'Amount paid cannot exceed the total budget',
       );
     }
+    const schedule = this.resolveSchedule(
+      dto.startDate,
+      dto.endDate,
+      before.start_date,
+      before.end_date,
+      dto.daysOnSite !== undefined ? dto.daysOnSite : before.days_on_site,
+      dto.daysRemaining !== undefined
+        ? dto.daysRemaining
+        : before.days_remaining,
+    );
 
     const updated = await this.prisma.projects.update({
       where: { id },
@@ -345,8 +423,10 @@ export class ProjectsService {
         project_name: dto.projectName,
         location: dto.location,
         progress_percent: dto.progressPercent,
-        days_on_site: dto.daysOnSite,
-        days_remaining: dto.daysRemaining,
+        days_on_site: schedule.daysOnSite,
+        days_remaining: schedule.daysRemaining,
+        start_date: schedule.startDate,
+        end_date: schedule.endDate,
         amount_paid_inr: dto.amountPaidInr,
         total_budget_inr: dto.totalBudgetInr,
         alert_text: dto.alertText,

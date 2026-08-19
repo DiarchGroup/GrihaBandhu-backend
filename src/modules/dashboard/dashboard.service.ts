@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { computeProjectSchedule } from '../projects/project-schedule.util';
 
 @Injectable()
 export class DashboardService {
@@ -41,6 +42,18 @@ export class DashboardService {
         }),
       ]);
 
+    // When a start/end date is set, days on site / remaining are recomputed
+    // live from today's date rather than the last-saved snapshot columns, so
+    // they stay accurate without requiring another write to the project.
+    const schedule =
+      project.start_date && project.end_date
+        ? computeProjectSchedule(
+            project.start_date,
+            project.end_date,
+            new Date(),
+          )
+        : null;
+
     // No hardcoded "today report" or labor-count figures here — the old
     // repo fabricated those; this only returns what's actually in the DB.
     return {
@@ -50,8 +63,11 @@ export class DashboardService {
         projectName: project.project_name,
         location: project.location,
         progressPercent: project.progress_percent,
-        daysOnSite: project.days_on_site,
-        daysRemaining: project.days_remaining,
+        daysOnSite: schedule?.daysOnSite ?? project.days_on_site,
+        daysRemaining: schedule?.daysRemaining ?? project.days_remaining,
+        totalDurationDays: schedule?.totalDurationDays ?? null,
+        startDate: project.start_date,
+        endDate: project.end_date,
         amountPaidInr: project.amount_paid_inr,
         totalBudgetInr: project.total_budget_inr,
         budgetRemainingInr: project.total_budget_inr - project.amount_paid_inr,

@@ -342,6 +342,11 @@ model projects {
   total_budget_inr   Int
   last_updated_at    String
   alert_text         String
+  // Optional project schedule. Set together (both or neither) — when both
+  // are present, days_on_site/days_remaining/total duration are derived from
+  // them rather than taken from the manually-entered columns above.
+  start_date         DateTime?            @db.Date
+  end_date           DateTime?            @db.Date
   // Place of supply for GST intra-/inter-state determination (Phase 4) —
   // the project's physical site location, not the billing organization's
   // registered address.
