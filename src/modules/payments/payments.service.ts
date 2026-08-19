@@ -262,6 +262,18 @@ export class PaymentsService {
         );
       }
 
+      const currentProject = await tx.projects.findUniqueOrThrow({
+        where: { id: project.id },
+      });
+      if (
+        currentProject.amount_paid_inr + intent.amount_inr >
+        currentProject.total_budget_inr
+      ) {
+        throw new BadRequestException(
+          'This payment would exceed the project total budget',
+        );
+      }
+
       let milestone: payment_milestones | null = null;
       if (intent.payment_milestone_id) {
         milestone = await tx.payment_milestones.update({

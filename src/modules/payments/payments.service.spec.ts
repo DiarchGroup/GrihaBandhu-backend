@@ -213,6 +213,11 @@ describe('PaymentsService.confirmIntent settlement', () => {
         ),
       },
       projects: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({
+          ...PROJECT,
+          amount_paid_inr: 0,
+          total_budget_inr: 1000,
+        }),
         update: jest.fn((_args: Prisma.projectsUpdateArgs) =>
           Promise.resolve(PROJECT),
         ),
@@ -294,5 +299,21 @@ describe('PaymentsService.confirmIntent settlement', () => {
     expect(auditRecord).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'payment_intent.confirm' }),
     );
+  });
+
+  it('rejects settlement that would push amount paid over the total budget', async () => {
+    const tx = txMock();
+    tx.projects.findUniqueOrThrow.mockResolvedValue({
+      ...PROJECT,
+      amount_paid_inr: 700,
+      total_budget_inr: 1000,
+    });
+    const service = serviceWith(tx);
+
+    await expect(
+      service.confirmIntent('project_1', 'intent_1', SCOPE),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.payment_milestones.update).not.toHaveBeenCalled();
+    expect(tx.projects.update).not.toHaveBeenCalled();
   });
 });
