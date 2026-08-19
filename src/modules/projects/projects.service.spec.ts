@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
@@ -38,7 +39,7 @@ describe('ProjectsService update() schedule + budget guards', () => {
         .fn()
         .mockResolvedValue({ ...BASE_PROJECT, ...before }),
     } as unknown as ProjectAccessResolver;
-    const update = jest.fn((args) =>
+    const update = jest.fn((args: Prisma.projectsUpdateArgs) =>
       Promise.resolve({ ...BASE_PROJECT, ...before, ...args.data }),
     );
     const prisma = { projects: { update } } as unknown as PrismaService;
@@ -94,7 +95,9 @@ describe('ProjectsService update() schedule + budget guards', () => {
     const [[args]] = update.mock.calls;
     expect(args.data.start_date).toEqual(new Date('2026-01-01'));
     expect(args.data.end_date).toEqual(new Date('2026-01-31'));
-    expect(args.data.days_on_site + args.data.days_remaining).toBe(30);
+    expect(
+      Number(args.data.days_on_site) + Number(args.data.days_remaining),
+    ).toBe(30);
   });
 
   it('keeps manual daysOnSite/daysRemaining when no schedule is set', async () => {
@@ -136,11 +139,11 @@ describe('ProjectsService create() schedule + budget guards', () => {
   const usersService = {} as unknown as UsersService;
 
   function serviceWith() {
-    const create = jest.fn((args) =>
+    const create = jest.fn((args: Prisma.projectsCreateArgs) =>
       Promise.resolve({ ...BASE_PROJECT, ...args.data }),
     );
     const prisma = {
-      $transaction: jest.fn((cb) =>
+      $transaction: jest.fn((cb: (tx: unknown) => unknown) =>
         cb({
           projects: { create },
           user_project_roles: { create: jest.fn() },
@@ -175,10 +178,7 @@ describe('ProjectsService create() schedule + budget guards', () => {
     const { service } = serviceWith();
 
     await expect(
-      service.create(
-        { ...CREATE_DTO, startDate: '2026-01-01' },
-        'org_1',
-      ),
+      service.create({ ...CREATE_DTO, startDate: '2026-01-01' }, 'org_1'),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
