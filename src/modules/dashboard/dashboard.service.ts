@@ -63,6 +63,7 @@ export class DashboardService {
         projectName: project.project_name,
         location: project.location,
         progressPercent: project.progress_percent,
+        status: project.status,
         daysOnSite: schedule?.daysOnSite ?? project.days_on_site,
         daysRemaining: schedule?.daysRemaining ?? project.days_remaining,
         totalDurationDays: schedule?.totalDurationDays ?? null,

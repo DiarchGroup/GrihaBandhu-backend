@@ -15,6 +15,7 @@ const BASE_PROJECT = {
   days_remaining: 0,
   start_date: null,
   end_date: null,
+  status: 'In Progress',
 };
 
 const CREATE_DTO = {
@@ -108,6 +109,24 @@ describe('ProjectsService update() schedule + budget guards', () => {
     expect(args.data.start_date).toBeNull();
     expect(args.data.days_on_site).toBe(12);
     expect(args.data.days_remaining).toBe(40);
+  });
+
+  it('passes an explicit status through to the update', async () => {
+    const { service, update } = serviceWith({ status: 'In Progress' });
+
+    await service.update('project_1', {} as never, { status: 'Delayed' });
+
+    const [[args]] = update.mock.calls;
+    expect(args.data.status).toBe('Delayed');
+  });
+
+  it('leaves status untouched when not provided', async () => {
+    const { service, update } = serviceWith({ status: 'On Track' });
+
+    await service.update('project_1', {} as never, { alertText: 'note' });
+
+    const [[args]] = update.mock.calls;
+    expect(args.data.status).toBeUndefined();
   });
 });
 

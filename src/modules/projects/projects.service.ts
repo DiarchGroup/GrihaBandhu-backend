@@ -137,6 +137,7 @@ export class ProjectsService {
           total_budget_inr: dto.totalBudgetInr,
           last_updated_at: new Date().toISOString(),
           alert_text: dto.alertText ?? '',
+          status: dto.status ?? 'In Progress',
           site_state: dto.siteState,
         },
       });
@@ -430,6 +431,7 @@ export class ProjectsService {
         amount_paid_inr: dto.amountPaidInr,
         total_budget_inr: dto.totalBudgetInr,
         alert_text: dto.alertText,
+        status: dto.status,
         site_state: dto.siteState,
         last_updated_at: new Date().toISOString(),
       },

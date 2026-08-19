@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
   IsEmail,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -9,6 +10,8 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { PROJECT_STATUSES } from '../project-status';
+import type { ProjectStatus } from '../project-status';
 
 export class CreateProjectDto {
   @ApiProperty({ example: 'Rohan Sharma' })
@@ -83,6 +86,15 @@ export class CreateProjectDto {
   @IsOptional()
   @IsString()
   alertText?: string;
+
+  @ApiPropertyOptional({
+    enum: PROJECT_STATUSES,
+    default: 'In Progress',
+    description: 'Manually set by an org admin; not derived automatically',
+  })
+  @IsOptional()
+  @IsIn(PROJECT_STATUSES)
+  status?: ProjectStatus;
 
   // Place of supply for GST intra-/inter-state determination (Phase 4) —
   // the project's physical site location, not the organization's
