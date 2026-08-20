@@ -196,3 +196,93 @@ describe('ProjectsService create() schedule + budget guards', () => {
     expect(args.data.days_on_site + args.data.days_remaining).toBe(30);
   });
 });
+
+describe('ProjectsService remove() cascade delete', () => {
+  const auditRecord = jest.fn();
+  const auditLogService = {
+    record: auditRecord,
+  } as unknown as AuditLogService;
+  const organizationMembership = {} as unknown as OrganizationMembershipService;
+  const usersService = {} as unknown as UsersService;
+
+  // Every table with a NoAction FK on projects.id (see prisma/schema.prisma)
+  // that remove() must clear before the project row itself can be deleted.
+  const CHILD_TABLES = [
+    'receipts',
+    'payment_intents',
+    'payment_milestones',
+    'estimate_change_requests',
+    'estimate_versions',
+    'boq_lines',
+    'estimates',
+    'design_revisions',
+    'design_documents',
+    'milestones',
+    'planner_sessions',
+    'project_team',
+    'site_activity_logs',
+    'site_cameras',
+  ] as const;
+
+  function serviceWith() {
+    const deleteManyMocks = Object.fromEntries(
+      CHILD_TABLES.map((table) => [
+        table,
+        jest.fn().mockResolvedValue({ count: 1 }),
+      ]),
+    ) as Record<(typeof CHILD_TABLES)[number], jest.Mock>;
+    const projectsDelete = jest.fn().mockResolvedValue({ ...BASE_PROJECT });
+    const prisma = {
+      ...Object.fromEntries(
+        CHILD_TABLES.map((table) => [
+          table,
+          { deleteMany: deleteManyMocks[table] },
+        ]),
+      ),
+      projects: { delete: projectsDelete },
+      $transaction: jest.fn((ops: unknown[]) => Promise.all(ops)),
+    } as unknown as PrismaService;
+    const projectAccessResolver = {
+      getAccessibleProject: jest.fn().mockResolvedValue({ ...BASE_PROJECT }),
+    } as unknown as ProjectAccessResolver;
+    const service = new ProjectsService(
+      prisma,
+      auditLogService,
+      projectAccessResolver,
+      organizationMembership,
+      usersService,
+    );
+    return { service, deleteManyMocks, projectsDelete };
+  }
+
+  it('clears every dependent table before deleting the project row', async () => {
+    const { service, deleteManyMocks, projectsDelete } = serviceWith();
+
+    const result = await service.remove('project_1', {} as never, 'user_1');
+
+    for (const table of CHILD_TABLES) {
+      expect(deleteManyMocks[table]).toHaveBeenCalledWith({
+        where: { project_id: 'project_1' },
+      });
+    }
+    expect(projectsDelete).toHaveBeenCalledWith({
+      where: { id: 'project_1' },
+    });
+    expect(result).toEqual(BASE_PROJECT);
+  });
+
+  it('records a project.delete audit log after the cascade', async () => {
+    const { service } = serviceWith();
+
+    await service.remove('project_1', {} as never, 'user_1');
+
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorUserId: 'user_1',
+        action: 'project.delete',
+        resourceType: 'projects',
+        resourceId: 'project_1',
+      }),
+    );
+  });
+});
