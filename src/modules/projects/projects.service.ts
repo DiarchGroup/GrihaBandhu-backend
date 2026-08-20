@@ -457,7 +457,35 @@ export class ProjectsService {
       id,
       scope,
     );
-    const removed = await this.prisma.projects.delete({ where: { id } });
+    // projects.id is referenced by onDelete: NoAction on most child tables
+    // (see prisma/schema.prisma), so a bare projects.delete() fails with a
+    // foreign key violation whenever any of these rows exist. Clear them in
+    // dependency order inside one transaction first. user_project_roles,
+    // project_invitations (onDelete: Cascade) and audit_logs
+    // (onDelete: SetNull) are not listed here — Postgres handles those on
+    // its own.
+    const results = await this.prisma.$transaction([
+      this.prisma.receipts.deleteMany({ where: { project_id: id } }),
+      this.prisma.payment_intents.deleteMany({ where: { project_id: id } }),
+      this.prisma.payment_milestones.deleteMany({ where: { project_id: id } }),
+      this.prisma.estimate_change_requests.deleteMany({
+        where: { project_id: id },
+      }),
+      this.prisma.estimate_versions.deleteMany({ where: { project_id: id } }),
+      this.prisma.boq_lines.deleteMany({ where: { project_id: id } }),
+      this.prisma.estimates.deleteMany({ where: { project_id: id } }),
+      this.prisma.design_revisions.deleteMany({ where: { project_id: id } }),
+      this.prisma.design_documents.deleteMany({ where: { project_id: id } }),
+      this.prisma.milestones.deleteMany({ where: { project_id: id } }),
+      this.prisma.planner_sessions.deleteMany({ where: { project_id: id } }),
+      this.prisma.project_team.deleteMany({ where: { project_id: id } }),
+      this.prisma.site_activity_logs.deleteMany({
+        where: { project_id: id },
+      }),
+      this.prisma.site_cameras.deleteMany({ where: { project_id: id } }),
+      this.prisma.projects.delete({ where: { id } }),
+    ]);
+    const removed = results[results.length - 1] as projects;
     await this.auditLogService.record({
       actorUserId,
       organizationId: before.organization_id,
