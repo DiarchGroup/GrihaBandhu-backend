@@ -1,4 +1,9 @@
+/* eslint-disable @typescript-eslint/no-unsafe-assignment,
+  @typescript-eslint/no-unsafe-member-access,
+  @typescript-eslint/no-unsafe-argument */
+
 import { ROLES } from '../../common/constants/permissions';
+import { BadRequestException } from '@nestjs/common';
 import { ProjectsService } from './projects.service';
 
 // expect.objectContaining() is typed `any` in @types/jest — this keeps its
