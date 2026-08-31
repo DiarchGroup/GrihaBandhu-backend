@@ -8,6 +8,13 @@
 - Only explicitly public routes use `@Public()`.
 - `401` means no valid identity; `403` means an authenticated identity lacks
   permission.
+- Enforcement reads `roles`/`permissions` off the WorkOS session, not the local
+  `permissions` table. `src/common/constants/permissions.ts` and `prisma/seed.ts`
+  are the local catalog only, so a new permission code must also be provisioned
+  on the matching WorkOS role or every guarded route returns `403`.
+- An absent `organizationId` is a normal state (a user mid-onboarding), not a
+  wildcard. Never let a missing tenant widen a query; widen only on an explicit
+  `isPlatformAdmin`.
 
 ## Tenant Isolation
 
@@ -17,6 +24,18 @@
   query, rather than fetching broadly and checking afterward.
 - Return not found for a resource outside the caller's tenant unless an endpoint
   intentionally requires a different disclosure policy.
+
+## Stored Binary Artifacts
+
+- Generated files are served only through authenticated, project-scoped routes.
+  There is no static file directory and no public bucket.
+- Resolve a file's owner from its own database row, then scope that owner through
+  the same project access helper as any other read.
+- An unknown identifier, a file belonging to another project, and a project
+  outside the caller's scope all answer not found, so identifiers stay
+  unenumerable and existence is never disclosed.
+- Storage keys are built by the application, never taken from a request; the
+  storage layer still rejects traversal-unsafe keys as defence in depth.
 
 ## Input, Secrets, and External Boundaries
 

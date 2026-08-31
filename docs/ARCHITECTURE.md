@@ -49,9 +49,14 @@ This document explains how the codebase is structured, the principles behind tha
 │   │   └── interfaces/            # AuthenticatedUser (shared shape of request.user)
 │   │
 │   ├── infrastructure/            # Technical integrations (DB, queues, mail, ...)
-│   │   └── prisma/
-│   │       ├── prisma.module.ts   # @Global() — registered once in AppModule
-│   │       └── prisma.service.ts  # extends PrismaClient; connects/disconnects with lifecycle
+│   │   ├── prisma/
+│   │   │   ├── prisma.module.ts   # @Global() — registered once in AppModule
+│   │   │   └── prisma.service.ts  # extends PrismaClient; connects/disconnects with lifecycle
+│   │   └── storage/               # Binary artifact store (planner drawings)
+│   │       ├── object-storage.interface.ts # ObjectStorage + OBJECT_STORAGE token
+│   │       ├── local-disk.storage.ts       # local filesystem under STORAGE_LOCAL_ROOT
+│   │       ├── s3.storage.ts               # S3, via storage.s3Bucket/awsRegion
+│   │       └── storage.module.ts           # @Global() — picks local vs s3 via storage.driver
 │   │
 │   └── modules/                   # Feature modules — the business logic of the app
 │       ├── health/                # GET /health (no service; static response)
@@ -91,7 +96,7 @@ export class AppModule {}
 
 **`common/`** — guards, decorators, enums, interfaces, and (later) pipes, filters, interceptors. Anything here must be usable by _any_ module and contain zero business logic. **`common/` must never import from `modules/`** — dependencies point inward only. That is why the `AuthenticatedUser` interface lives here (both `AuthGuard` and `RolesGuard` need it) even though `AuthGuard` itself lives in the auth module.
 
-**`infrastructure/`** — wrappers around external systems. Prisma today; Redis, S3, mail, etc. belong here later, each as its own module.
+**`infrastructure/`** — wrappers around external systems. Prisma and S3 today (`storage/` picks between `local-disk.storage.ts` and `s3.storage.ts` via `storage.driver`); Redis, mail, etc. belong here later, each as its own module.
 
 ---
 

@@ -6,13 +6,24 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
-import { Request } from 'express';
+import {
+  AuthenticateWithSessionCookieFailureReason,
+  CookieSession,
+} from '@workos-inc/node';
+import { Request, Response } from 'express';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service';
 import { WorkosService } from '../../../infrastructure/workos/workos.service';
 import { AuthenticatedUser } from '../../../common/interfaces/authenticated-user.interface';
 import { Role } from '../../../common/enums/role.enum';
 import { extractSessionCookie } from '../../../common/utils/extract-session-cookie';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+
+interface AuthenticatedSessionClaims {
+  user: { id: string; email: string };
+  organizationId?: string;
+  roles?: string[];
+  permissions?: string[];
+}
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -38,15 +49,43 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Missing session');
     }
 
+    const cookiePassword = this.configService.getOrThrow<string>(
+      'workos.cookiePassword',
+    );
     const session = this.workos.userManagement.loadSealedSession({
       sessionData,
-      cookiePassword: this.configService.getOrThrow<string>(
-        'workos.cookiePassword',
-      ),
+      cookiePassword,
     });
-    const result = await session.authenticate();
-    if (!result.authenticated) {
-      throw new UnauthorizedException(result.reason);
+
+    let result: AuthenticatedSessionClaims;
+    const initial = await session.authenticate();
+    if (initial.authenticated) {
+      result = initial;
+    } else if (
+      initial.reason === AuthenticateWithSessionCookieFailureReason.INVALID_JWT
+    ) {
+      // Access token expired but the session itself is still valid — refresh
+      // it transparently instead of forcing the user through a full re-login.
+      const refreshed = await this.tryRefresh(session, cookiePassword);
+      if (!refreshed || !refreshed.authenticated) {
+        throw new UnauthorizedException(refreshed?.reason ?? initial.reason);
+      }
+      if (!refreshed.sealedSession) {
+        throw new UnauthorizedException(initial.reason);
+      }
+
+      const response = context.switchToHttp().getResponse<Response>();
+      // Same cookie name/attributes as the login callback
+      // (auth-callback.controller.ts) — keep both in sync if either changes.
+      response.cookie('wos_session', refreshed.sealedSession, {
+        httpOnly: true,
+        secure: this.configService.get<string>('app.nodeEnv') === 'production',
+        sameSite: 'lax',
+        path: '/',
+      });
+      result = refreshed;
+    } else {
+      throw new UnauthorizedException(initial.reason);
     }
 
     const platformAdmin = await this.prisma.platform_admins.findFirst({
@@ -64,5 +103,13 @@ export class AuthGuard implements CanActivate {
     } satisfies AuthenticatedUser;
 
     return true;
+  }
+
+  private async tryRefresh(session: CookieSession, cookiePassword: string) {
+    try {
+      return await session.refresh({ cookiePassword });
+    } catch {
+      return undefined;
+    }
   }
 }

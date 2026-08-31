@@ -1,40 +1,108 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import type { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { AI_PROVIDER } from '../../infrastructure/ai/ai-provider.interface';
 import type {
   AiProvider,
+  DrawingType,
+  FloorPlanImage,
   PlannerChatHistoryEntry,
+  PlannerGenerateResult,
 } from '../../infrastructure/ai/ai-provider.interface';
+import { isOverlayDrawingType } from '../../infrastructure/ai/floor-plan-prompt';
+import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { OBJECT_STORAGE } from '../../infrastructure/storage/object-storage.interface';
+import type { ObjectStorage } from '../../infrastructure/storage/object-storage.interface';
+import { ListPlannerSessionsDto } from './dto/list-planner-sessions.dto';
 import { PlannerChatDto } from './dto/planner-chat.dto';
 import { PlannerPreferencesDto } from './dto/planner-preferences.dto';
+import {
+  toPersistablePlan,
+  toPlannerDrawings,
+  toPlannerPlan,
+  safeParseJson,
+} from './planner-plan.mapper';
+import type {
+  PlannerChatResponse,
+  PlannerDrawing,
+  PlannerGenerateResponse,
+  PlannerSessionDetail,
+  PlannerSessionListResponse,
+} from './planner-response.types';
+import { CreatePlannerDrawingDto } from './dto/create-planner-drawing.dto';
+
+const CONTENT_TYPE_PNG = 'image/png';
+
+// Which drawing types are edits of an existing floor plan rather than fresh
+// renders. Elevation counts as an overlay type in the prompt module but is drawn
+// from text — it is the façade, not the floor — so it needs no base.
+function needsBasePlan(type: DrawingType): boolean {
+  return isOverlayDrawingType(type) && type !== 'elevation';
+}
+
+const MESSAGE_HISTORY_LIMIT = 8;
+// Chat threads are short and the model only ever sees the last 8 messages, so a
+// separately paginated messages endpoint is unjustified.
+const SESSION_DETAIL_MESSAGE_LIMIT = 200;
+
+interface StagedDrawing {
+  id: string;
+  storageKey: string;
+  floor: string;
+  drawingType: string;
+  bytes: number;
+  sortOrder: number;
+}
+
+export interface PlannerImageFile {
+  stream: Readable;
+  contentType: string;
+  bytes: number;
+  filename: string;
+}
 
 @Injectable()
 export class AiPlannerService {
+  private readonly logger = new Logger(AiPlannerService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly projectAccessResolver: ProjectAccessResolver,
+    private readonly auditLog: AuditLogService,
     @Inject(AI_PROVIDER) private readonly aiProvider: AiProvider,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
   async chat(
     projectId: string,
     scope: ProjectAccessScope,
     dto: PlannerChatDto,
-  ) {
+  ): Promise<PlannerChatResponse> {
     await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
-    const sessionId =
-      dto.sessionId ??
-      (await this.createSession(
-        projectId,
-        {},
-        {
-          summary: 'Ad-hoc planner chat',
-        },
-      ));
+    // Without this check a caller could append messages to another tenant's
+    // session, which the session-detail endpoint then reads back to them.
+    const sessionId = dto.sessionId
+      ? await this.assertSessionInProject(dto.sessionId, projectId)
+      : await this.createSession(
+          projectId,
+          {},
+          {
+            summary: 'Ad-hoc planner chat',
+          },
+        );
+
     await this.saveMessage(sessionId, 'user', dto.message);
     const history = await this.getRecentMessages(sessionId);
     const reply = await this.aiProvider.chat(dto.message, history);
@@ -47,24 +115,563 @@ export class AiPlannerService {
     projectId: string,
     scope: ProjectAccessScope,
     dto: PlannerPreferencesDto,
-  ) {
-    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+    actorUserId?: string,
+  ): Promise<PlannerGenerateResponse> {
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
 
+    if (dto.sessionId) {
+      await this.assertSessionInProject(dto.sessionId, projectId);
+    }
+
+    // dto carries an extra sessionId key that PlannerPreferences does not
+    // declare; the provider's normalize() never reads it, so it is inert.
     const result = await this.aiProvider.generatePlan(dto);
 
-    // Base64 drawings can be megabytes each — persist only lightweight metadata,
-    // not the pixels. Images are returned in the HTTP response instead.
-    const { floorPlans, ...persistable } = result;
-    const sessionId = await this.createSession(projectId, dto, {
-      ...persistable,
-      floorPlans: floorPlans.map(({ floor, drawingType }) => ({
-        floor,
-        drawingType,
-      })),
-    });
+    const sessionId = dto.sessionId ?? `planner_${randomUUID()}`;
+    const staged = await this.writeDrawings(
+      projectId,
+      sessionId,
+      result.floorPlans,
+    );
+
+    const supersededKeys = dto.sessionId
+      ? await this.currentStorageKeys(sessionId)
+      : [];
+
+    await this.persistSession(projectId, sessionId, dto, result, staged);
     await this.saveMessage(sessionId, 'bot', result.summary);
 
-    return { sessionId, result };
+    // Only after the transaction commits: a file removed before a rollback
+    // would be unrecoverable, whereas an orphan file after a commit is inert.
+    await this.removeQuietly(
+      supersededKeys.filter(
+        (key) => !staged.some((drawing) => drawing.storageKey === key),
+      ),
+    );
+
+    await this.auditLog.record({
+      actorUserId,
+      organizationId: project.organization_id ?? undefined,
+      projectId,
+      action: 'ai_planner.generate',
+      resourceType: 'planner_sessions',
+      resourceId: sessionId,
+      afterJson: {
+        drawingCount: staged.length,
+        bytes: staged.reduce((total, drawing) => total + drawing.bytes, 0),
+        // Always floor plans now; overlays are audited by ai_planner.add_drawing.
+        drawingTypes: ['floor-plan'],
+      },
+    });
+
+    return {
+      sessionId,
+      result: {
+        ...toPersistablePlan(result),
+        floorPlans: toPlannerDrawings(
+          projectId,
+          staged.map((drawing) => ({
+            id: drawing.id,
+            floor: drawing.floor,
+            drawing_type: drawing.drawingType,
+            content_type: CONTENT_TYPE_PNG,
+            bytes: drawing.bytes,
+          })),
+        ),
+      },
+    };
+  }
+
+  // Renders ONE drawing for ONE floor of an existing session, on demand. This is
+  // the other half of generate(): the planner produces floor plans, and the
+  // Designs page calls this to add an electrical/plumbing/vastu overlay — or to
+  // redraw a floor plan — one image at a time, so no request ever waits on the
+  // whole matrix.
+  async addDrawing(
+    projectId: string,
+    scope: ProjectAccessScope,
+    dto: CreatePlannerDrawingDto,
+    actorUserId?: string,
+  ): Promise<PlannerDrawing> {
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
+    await this.assertSessionInProject(dto.sessionId, projectId);
+
+    const session = await this.prisma.planner_sessions.findFirst({
+      where: { id: dto.sessionId },
+      select: { preferences_json: true },
+    });
+    // '{}' is how this codebase marks an ad-hoc chat session — DesignsService
+    // .loadAiPlannerDocuments draws the same line with NOT preferences_json '{}'.
+    // Testing object-ness is not enough: '{}' parses to a perfectly good object,
+    // and resolveSpec would then reach parseFacing(undefined) and 500.
+    const raw = session?.preferences_json ?? '{}';
+    const preferences = raw === '{}' ? null : safeParseJson(raw);
+    if (!preferences || typeof preferences !== 'object') {
+      throw new BadRequestException(
+        'This session has no saved plan to draw from. Generate a plan first.',
+      );
+    }
+
+    // Overlays edit the floor's existing plan; without one there are no walls to
+    // trace, and a text-only render would disagree with the plan the customer
+    // approved. Floor plans and elevations draw from text and need no base.
+    const base = needsBasePlan(dto.drawingType)
+      ? await this.loadBasePlan(dto.sessionId, dto.floor)
+      : null;
+
+    let imageBase64: string;
+    try {
+      imageBase64 = await this.aiProvider.generateDrawing(
+        preferences as PlannerPreferencesDto,
+        dto.floor,
+        dto.drawingType,
+        base,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to render ${dto.drawingType} for ${dto.floor} in session ${dto.sessionId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new ServiceUnavailableException(
+        'Could not render that drawing. Please try again.',
+      );
+    }
+
+    return this.replaceDrawing(projectId, dto, imageBase64, {
+      actorUserId,
+      organizationId: project.organization_id ?? undefined,
+    });
+  }
+
+  // Reads the floor's stored floor-plan PNG back as base64 so an overlay can be
+  // edited from the real drawing rather than redrawn from the prompt.
+  private async loadBasePlan(
+    sessionId: string,
+    floor: string,
+  ): Promise<string> {
+    const row = await this.prisma.planner_images.findFirst({
+      where: { session_id: sessionId, floor, drawing_type: 'floor-plan' },
+      select: { storage_key: true },
+    });
+    if (!row) {
+      throw new BadRequestException(
+        `Generate the floor plan for ${floor} before adding other drawings.`,
+      );
+    }
+
+    try {
+      const stream = await this.storage.openRead(row.storage_key);
+      return (await buffer(stream)).toString('base64');
+    } catch (error) {
+      this.logger.error(
+        `planner_images for session ${sessionId}/${floor} references missing storage key ${row.storage_key}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new ServiceUnavailableException(
+        `The stored floor plan for ${floor} could not be read. Regenerate it and try again.`,
+      );
+    }
+  }
+
+  // Writes the new drawing and swaps it in for any existing one of the same
+  // (floor, drawing type). File before row, as in writeDrawings, and the old file
+  // is dropped only after the row swap commits — an orphan file is inert, a row
+  // pointing at deleted bytes is a broken tile.
+  private async replaceDrawing(
+    projectId: string,
+    dto: CreatePlannerDrawingDto,
+    imageBase64: string,
+    actor: { actorUserId?: string; organizationId?: string },
+  ): Promise<PlannerDrawing> {
+    const existing = await this.prisma.planner_images.findFirst({
+      where: {
+        session_id: dto.sessionId,
+        floor: dto.floor,
+        drawing_type: dto.drawingType,
+      },
+      select: { id: true, storage_key: true, sort_order: true },
+    });
+
+    const id = `plimg_${randomUUID()}`;
+    const storageKey = `planner/${projectId}/${dto.sessionId}/${id}.png`;
+
+    let bytes: number;
+    try {
+      ({ bytes } = await this.storage.put(
+        storageKey,
+        Buffer.from(imageBase64, 'base64'),
+      ));
+    } catch (error) {
+      this.logger.error(
+        `Failed to store ${dto.drawingType} for ${dto.floor}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw new ServiceUnavailableException(
+        'Could not store the generated drawing. Please try again.',
+      );
+    }
+
+    const createdAt = new Date().toISOString();
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        if (existing) {
+          await tx.planner_images.delete({ where: { id: existing.id } });
+        }
+        await tx.planner_images.create({
+          data: {
+            id,
+            session_id: dto.sessionId,
+            floor: dto.floor,
+            drawing_type: dto.drawingType,
+            storage_key: storageKey,
+            content_type: CONTENT_TYPE_PNG,
+            bytes,
+            created_at: createdAt,
+            sort_order: existing?.sort_order ?? (await this.nextSortOrder(dto)),
+          },
+        });
+      });
+    } catch (error) {
+      await this.removeQuietly([storageKey]);
+      throw error;
+    }
+
+    if (existing) await this.removeQuietly([existing.storage_key]);
+
+    await this.auditLog.record({
+      actorUserId: actor.actorUserId,
+      organizationId: actor.organizationId,
+      projectId,
+      action: 'ai_planner.add_drawing',
+      resourceType: 'planner_images',
+      resourceId: id,
+      afterJson: {
+        sessionId: dto.sessionId,
+        floor: dto.floor,
+        drawingType: dto.drawingType,
+        bytes,
+        replaced: existing?.id ?? null,
+      },
+    });
+
+    return toPlannerDrawings(projectId, [
+      {
+        id,
+        floor: dto.floor,
+        drawing_type: dto.drawingType,
+        content_type: CONTENT_TYPE_PNG,
+        bytes,
+      },
+    ])[0];
+  }
+
+  // Appends after the session's current drawings. Gaps and ties are fine — the
+  // ordering only has to be stable enough that the gallery does not reshuffle.
+  private async nextSortOrder(dto: CreatePlannerDrawingDto): Promise<number> {
+    const last = await this.prisma.planner_images.findFirst({
+      where: { session_id: dto.sessionId },
+      orderBy: { sort_order: 'desc' },
+      select: { sort_order: true },
+    });
+    return (last?.sort_order ?? -1) + 1;
+  }
+
+  async listSessions(
+    projectId: string,
+    scope: ProjectAccessScope,
+    query: ListPlannerSessionsDto,
+  ): Promise<PlannerSessionListResponse> {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+
+    const limit = query.limit ?? 20;
+    const offset = query.offset ?? 0;
+
+    const [rows, total] = await Promise.all([
+      this.prisma.planner_sessions.findMany({
+        where: { project_id: projectId },
+        orderBy: { created_at: 'desc' },
+        take: limit,
+        skip: offset,
+        select: {
+          id: true,
+          created_at: true,
+          preferences_json: true,
+          result_json: true,
+        },
+      }),
+      this.prisma.planner_sessions.count({ where: { project_id: projectId } }),
+    ]);
+
+    const ids = rows.map((row) => row.id);
+    // Two groupBy calls scoped to this page instead of a count per session.
+    const [imageCounts, messageCounts] = await Promise.all([
+      this.prisma.planner_images.groupBy({
+        by: ['session_id'],
+        where: { session_id: { in: ids } },
+        _count: { _all: true },
+      }),
+      this.prisma.planner_messages.groupBy({
+        by: ['session_id'],
+        where: { session_id: { in: ids } },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const drawingCounts = toCountMap(imageCounts);
+    const messageTotals = toCountMap(messageCounts);
+
+    return {
+      sessions: rows.map((row) => ({
+        id: row.id,
+        createdAt: row.created_at,
+        summary: readSummary(row.result_json),
+        // How chat() already marks an ad-hoc session, rather than a new column.
+        hasPlan: row.preferences_json !== '{}',
+        drawingCount: drawingCounts.get(row.id) ?? 0,
+        messageCount: messageTotals.get(row.id) ?? 0,
+      })),
+      total,
+      limit,
+      offset,
+    };
+  }
+
+  async getSession(
+    projectId: string,
+    sessionId: string,
+    scope: ProjectAccessScope,
+  ): Promise<PlannerSessionDetail> {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+
+    const session = await this.prisma.planner_sessions.findFirst({
+      where: { id: sessionId, project_id: projectId },
+    });
+    if (!session) {
+      throw new NotFoundException(
+        `Planner session with id ${sessionId} not found`,
+      );
+    }
+
+    const [images, messages] = await Promise.all([
+      this.prisma.planner_images.findMany({
+        where: { session_id: sessionId },
+        orderBy: { sort_order: 'asc' },
+        select: {
+          id: true,
+          floor: true,
+          drawing_type: true,
+          content_type: true,
+          bytes: true,
+        },
+      }),
+      this.prisma.planner_messages.findMany({
+        where: { session_id: sessionId },
+        orderBy: { created_at: 'asc' },
+        take: SESSION_DETAIL_MESSAGE_LIMIT,
+      }),
+    ]);
+
+    return {
+      id: session.id,
+      projectId: session.project_id,
+      createdAt: session.created_at,
+      preferences: safeParseJson(session.preferences_json),
+      plan: toPlannerPlan(projectId, session.result_json, images),
+      messages: messages.map((row) => ({
+        id: row.id,
+        sender: row.sender === 'user' ? 'user' : 'bot',
+        message: row.message,
+        createdAt: row.created_at,
+      })),
+    };
+  }
+
+  // Resolves an image id to its bytes. Every miss — unknown id, an image whose
+  // session belongs to a different project, a project outside the caller's
+  // scope — is a 404, so image ids are not enumerable and existence is never
+  // disclosed.
+  async openImage(
+    projectId: string,
+    imageId: string,
+    scope: ProjectAccessScope,
+  ): Promise<PlannerImageFile> {
+    const image = await this.prisma.planner_images.findFirst({
+      where: { id: imageId },
+      select: {
+        id: true,
+        storage_key: true,
+        content_type: true,
+        bytes: true,
+        floor: true,
+        drawing_type: true,
+        planner_sessions: { select: { project_id: true } },
+      },
+    });
+
+    if (!image || image.planner_sessions.project_id !== projectId) {
+      throw new NotFoundException(`Drawing with id ${imageId} not found`);
+    }
+
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+
+    let stream: Readable;
+    try {
+      stream = await this.storage.openRead(image.storage_key);
+    } catch (error) {
+      // A row without its file means storage was wiped under us (e.g. a
+      // container replaced without a volume). The client gets a plain 404;
+      // this log is how an operator learns the two are out of sync.
+      this.logger.error(
+        `planner_images ${image.id} references missing storage key ${image.storage_key}`,
+      );
+      throw error;
+    }
+
+    return {
+      stream,
+      contentType: image.content_type,
+      bytes: image.bytes,
+      filename: toFilename(image.floor, image.drawing_type),
+    };
+  }
+
+  // Writes every drawing before any row is written, so the only reachable
+  // inconsistency is files-without-rows (invisible, reclaimable) rather than
+  // rows-without-files (a broken tile in the UI). Do not invert this.
+  private async writeDrawings(
+    projectId: string,
+    sessionId: string,
+    drawings: FloorPlanImage[],
+  ): Promise<StagedDrawing[]> {
+    const staged: StagedDrawing[] = [];
+
+    try {
+      for (const [index, drawing] of drawings.entries()) {
+        const id = `plimg_${randomUUID()}`;
+        const storageKey = `planner/${projectId}/${sessionId}/${id}.png`;
+        const { bytes } = await this.storage.put(
+          storageKey,
+          Buffer.from(drawing.imageBase64, 'base64'),
+        );
+        staged.push({
+          id,
+          storageKey,
+          floor: drawing.floor,
+          drawingType: drawing.drawingType,
+          bytes,
+          sortOrder: index,
+        });
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to store planner drawings for session ${sessionId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      await this.removeQuietly(staged.map((drawing) => drawing.storageKey));
+      throw new ServiceUnavailableException(
+        'Could not store the generated drawings. Please try again.',
+      );
+    }
+
+    return staged;
+  }
+
+  private async persistSession(
+    projectId: string,
+    sessionId: string,
+    preferences: PlannerPreferencesDto,
+    result: PlannerGenerateResult,
+    staged: StagedDrawing[],
+  ): Promise<void> {
+    const preferencesJson = JSON.stringify(preferences);
+    // Text fields only — planner_images is the source of truth for drawings.
+    const resultJson = JSON.stringify(toPersistablePlan(result));
+    const createdAt = new Date().toISOString();
+
+    const imageRows = staged.map((drawing) => ({
+      id: drawing.id,
+      session_id: sessionId,
+      floor: drawing.floor,
+      drawing_type: drawing.drawingType,
+      storage_key: drawing.storageKey,
+      content_type: CONTENT_TYPE_PNG,
+      bytes: drawing.bytes,
+      created_at: createdAt,
+      sort_order: drawing.sortOrder,
+    }));
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.planner_sessions.upsert({
+        where: { id: sessionId },
+        update: {
+          preferences_json: preferencesJson,
+          result_json: resultJson,
+        },
+        create: {
+          id: sessionId,
+          project_id: projectId,
+          preferences_json: preferencesJson,
+          result_json: resultJson,
+          created_at: createdAt,
+        },
+      });
+
+      // Regenerating replaces the session's plan in place: one session is one
+      // thread with one current plan, which is what "reload a session" means.
+      // Two plans side by side means omitting sessionId to get a new session.
+      await tx.planner_images.deleteMany({ where: { session_id: sessionId } });
+      if (imageRows.length > 0) {
+        await tx.planner_images.createMany({ data: imageRows });
+      }
+    });
+  }
+
+  private async currentStorageKeys(sessionId: string): Promise<string[]> {
+    const rows = await this.prisma.planner_images.findMany({
+      where: { session_id: sessionId },
+      select: { storage_key: true },
+    });
+    return rows.map((row) => row.storage_key);
+  }
+
+  private async removeQuietly(keys: string[]): Promise<void> {
+    await Promise.all(
+      keys.map((key) =>
+        this.storage.remove(key).catch((error: unknown) => {
+          this.logger.warn(
+            `Could not remove orphaned drawing ${key}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }),
+      ),
+    );
+  }
+
+  private async assertSessionInProject(
+    sessionId: string,
+    projectId: string,
+  ): Promise<string> {
+    const session = await this.prisma.planner_sessions.findFirst({
+      where: { id: sessionId, project_id: projectId },
+      select: { id: true },
+    });
+    if (!session) {
+      throw new NotFoundException(
+        `Planner session with id ${sessionId} not found`,
+      );
+    }
+    return session.id;
   }
 
   private async createSession(
@@ -107,7 +714,7 @@ export class AiPlannerService {
     const rows = await this.prisma.planner_messages.findMany({
       where: { session_id: sessionId },
       orderBy: { created_at: 'desc' },
-      take: 8,
+      take: MESSAGE_HISTORY_LIMIT,
       select: { sender: true, message: true },
     });
     return rows.reverse().map((row) => ({
@@ -115,4 +722,25 @@ export class AiPlannerService {
       message: row.message,
     }));
   }
+}
+
+function toCountMap(
+  groups: Array<{ session_id: string; _count: { _all: number } }>,
+): Map<string, number> {
+  return new Map(groups.map((group) => [group.session_id, group._count._all]));
+}
+
+function readSummary(resultJson: string): string {
+  const parsed = safeParseJson(resultJson);
+  if (parsed === null || typeof parsed !== 'object') return '';
+  const summary = (parsed as Record<string, unknown>).summary;
+  return typeof summary === 'string' ? summary : '';
+}
+
+function toFilename(floor: string, drawingType: string): string {
+  const slug = `${floor}-${drawingType}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+  return `${slug || 'drawing'}.png`;
 }

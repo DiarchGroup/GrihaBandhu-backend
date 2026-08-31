@@ -37,6 +37,9 @@ export interface FloorPlanImage {
   // e.g. "Ground floor", "First floor".
   floor: string;
   drawingType: DrawingType;
+  // Raw PNG as base64. Provider-internal only: AiPlannerService writes these
+  // bytes to ObjectStorage and the HTTP layer returns URLs instead — see
+  // PlannerDrawing in src/modules/ai-planner/planner-response.types.ts.
   imageBase64: string;
 }
 
@@ -47,8 +50,13 @@ export interface PlannerGenerateResult {
   estimatedCost: string;
   vastuScore: string;
   nextStep: string;
-  // Generated drawings, one entry per floor × drawing type. Empty when the
-  // stub provider is active (no OPENAI_API_KEY configured).
+  // Every floor this plan covers, in order, whether or not its drawing rendered.
+  // Without it a floor whose image failed is invisible: the customer asked for
+  // two storeys, one came back, and nothing says the other is missing or offers
+  // to redraw it.
+  floors: string[];
+  // Generated drawings, one per floor — fewer than `floors` when a render failed.
+  // Empty when the stub provider is active (no OPENAI_API_KEY configured).
   floorPlans: FloorPlanImage[];
 }
 
@@ -57,4 +65,19 @@ export const AI_PROVIDER = Symbol('AI_PROVIDER');
 export interface AiProvider {
   generatePlan(preferences: PlannerPreferences): Promise<PlannerGenerateResult>;
   chat(message: string, history: PlannerChatHistoryEntry[]): Promise<string>;
+  // Renders ONE drawing for ONE floor, on demand, long after generatePlan ran.
+  // `preferences` is the session's stored preferences: room placement is
+  // re-derived from it rather than persisted, which is sound only because
+  // allocateRoomsToFloors is deterministic — the same preferences always yield
+  // the same rooms and layout lock the base plan was drawn from.
+  //
+  // `baseImageBase64` is the floor's stored floor-plan for overlay types, so
+  // electrical/plumbing/vastu edit the real walls instead of inventing new ones.
+  // Pass null for 'floor-plan' and 'elevation', which draw from text.
+  generateDrawing(
+    preferences: PlannerPreferences,
+    floorLabel: string,
+    drawingType: DrawingType,
+    baseImageBase64: string | null,
+  ): Promise<string>;
 }

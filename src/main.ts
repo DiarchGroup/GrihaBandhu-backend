@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ConsoleLogger, RequestMethod } from '@nestjs/common';
+import { findRedirectUriOriginMismatch } from './modules/auth/auth-mode';
 import morgan from 'morgan';
 import helmet from 'helmet';
 import compression from 'compression';
@@ -30,6 +31,19 @@ async function bootstrap() {
   });
 
   const configService = app.get(ConfigService);
+
+  // Fail the boot rather than serve an app nobody can authenticate against.
+  // Only enforced in production: development ignores WORKOS_REDIRECT_URI and
+  // uses the frontend's localhost origin (see resolveWorkosRedirectUri).
+  if (configService.get<string>('app.nodeEnv') === 'production') {
+    const mismatch = findRedirectUriOriginMismatch(
+      configService.get<string>('workos.redirectUri', ''),
+      configService.get<string[]>('app.frontendUrls', []),
+    );
+    if (mismatch) {
+      throw new Error(`Invalid WorkOS redirect configuration. ${mismatch}`);
+    }
+  }
 
   // credentials: true is required because auth uses a session cookie
   // (wos_session), not a bearer token — a wildcard origin is not usable

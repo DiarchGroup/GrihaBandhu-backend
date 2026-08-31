@@ -7,6 +7,7 @@ import {
   openaiConfig,
   otpConfig,
   twilioConfig,
+  storageConfig,
   workosConfig,
 } from './app.config';
 import { validationSchema } from './validation.schema';
@@ -23,6 +24,8 @@ import { validationSchema } from './validation.schema';
         workosConfig,
         otpConfig,
         twilioConfig,
+        storageConfig,
+        workosConfig,
       ],
       validationSchema,
       validationOptions: {

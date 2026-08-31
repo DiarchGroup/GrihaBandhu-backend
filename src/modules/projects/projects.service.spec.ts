@@ -125,5 +125,291 @@ describe('ProjectsService.findMineForUser', () => {
       },
     });
     expect(result).toEqual([{ id: 'project_1' }]);
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client';
+import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { UsersService } from '../users/users.service';
+import { ProjectsService } from './projects.service';
+
+const BASE_PROJECT = {
+  id: 'project_1',
+  organization_id: 'org_1',
+  amount_paid_inr: 0,
+  total_budget_inr: 1_000,
+  days_on_site: 0,
+  days_remaining: 0,
+  start_date: null,
+  end_date: null,
+  status: 'In Progress',
+};
+
+const CREATE_DTO = {
+  customerName: 'Rohan Sharma',
+  clientEmail: 'rohan@example.com',
+  projectManagerUserId: 'user_pm',
+  projectName: 'Villa Patna',
+  location: 'Patna, Bihar',
+  totalBudgetInr: 1_000,
+};
+
+describe('ProjectsService update() schedule + budget guards', () => {
+  const auditLogService = { record: jest.fn() } as unknown as AuditLogService;
+  const organizationMembership = {} as unknown as OrganizationMembershipService;
+  const usersService = {} as unknown as UsersService;
+
+  function serviceWith(before: Partial<typeof BASE_PROJECT>) {
+    const projectAccessResolver = {
+      getAccessibleProject: jest
+        .fn()
+        .mockResolvedValue({ ...BASE_PROJECT, ...before }),
+    } as unknown as ProjectAccessResolver;
+    const update = jest.fn((args: Prisma.projectsUpdateArgs) =>
+      Promise.resolve({ ...BASE_PROJECT, ...before, ...args.data }),
+    );
+    const prisma = { projects: { update } } as unknown as PrismaService;
+    const service = new ProjectsService(
+      prisma,
+      auditLogService,
+      projectAccessResolver,
+      organizationMembership,
+      usersService,
+    );
+    return { service, update };
+  }
+
+  it('rejects amountPaidInr that would exceed the existing total budget', async () => {
+    const { service } = serviceWith({ total_budget_inr: 1_000 });
+
+    await expect(
+      service.update('project_1', {} as never, { amountPaidInr: 1_500 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects startDate provided without endDate', async () => {
+    const { service } = serviceWith({});
+
+    await expect(
+      service.update('project_1', {} as never, {
+        startDate: '2026-01-01',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects an endDate before startDate', async () => {
+    const { service } = serviceWith({});
+
+    await expect(
+      service.update('project_1', {} as never, {
+        startDate: '2026-02-01',
+        endDate: '2026-01-01',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('derives daysOnSite/daysRemaining from startDate/endDate, overriding manual input', async () => {
+    const { service, update } = serviceWith({});
+
+    await service.update('project_1', {} as never, {
+      startDate: '2026-01-01',
+      endDate: '2026-01-31',
+      daysOnSite: 999,
+      daysRemaining: 999,
+    });
+
+    const [[args]] = update.mock.calls;
+    expect(args.data.start_date).toEqual(new Date('2026-01-01'));
+    expect(args.data.end_date).toEqual(new Date('2026-01-31'));
+    expect(
+      Number(args.data.days_on_site) + Number(args.data.days_remaining),
+    ).toBe(30);
+  });
+
+  it('keeps manual daysOnSite/daysRemaining when no schedule is set', async () => {
+    const { service, update } = serviceWith({});
+
+    await service.update('project_1', {} as never, {
+      daysOnSite: 12,
+      daysRemaining: 40,
+    });
+
+    const [[args]] = update.mock.calls;
+    expect(args.data.start_date).toBeNull();
+    expect(args.data.days_on_site).toBe(12);
+    expect(args.data.days_remaining).toBe(40);
+  });
+
+  it('passes an explicit status through to the update', async () => {
+    const { service, update } = serviceWith({ status: 'In Progress' });
+
+    await service.update('project_1', {} as never, { status: 'Delayed' });
+
+    const [[args]] = update.mock.calls;
+    expect(args.data.status).toBe('Delayed');
+  });
+
+  it('leaves status untouched when not provided', async () => {
+    const { service, update } = serviceWith({ status: 'On Track' });
+
+    await service.update('project_1', {} as never, { alertText: 'note' });
+
+    const [[args]] = update.mock.calls;
+    expect(args.data.status).toBeUndefined();
+  });
+});
+
+describe('ProjectsService create() schedule + budget guards', () => {
+  const auditLogService = { record: jest.fn() } as unknown as AuditLogService;
+  const projectAccessResolver = {} as unknown as ProjectAccessResolver;
+  const usersService = {} as unknown as UsersService;
+
+  function serviceWith() {
+    const create = jest.fn((args: Prisma.projectsCreateArgs) =>
+      Promise.resolve({ ...BASE_PROJECT, ...args.data }),
+    );
+    const prisma = {
+      $transaction: jest.fn((cb: (tx: unknown) => unknown) =>
+        cb({
+          projects: { create },
+          user_project_roles: { create: jest.fn() },
+          project_invitations: { create: jest.fn() },
+        }),
+      ),
+    } as unknown as PrismaService;
+    const organizationMembership = {
+      isActiveMember: jest.fn().mockResolvedValue(true),
+      findActiveMemberIdByEmail: jest.fn().mockResolvedValue('user_client'),
+      ensureInvited: jest.fn(),
+    } as unknown as OrganizationMembershipService;
+    const service = new ProjectsService(
+      prisma,
+      auditLogService,
+      projectAccessResolver,
+      organizationMembership,
+      usersService,
+    );
+    return { service, create };
+  }
+
+  it('rejects amountPaidInr above totalBudgetInr at creation', async () => {
+    const { service } = serviceWith();
+
+    await expect(
+      service.create({ ...CREATE_DTO, amountPaidInr: 2_000 }, 'org_1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects a startDate without a matching endDate at creation', async () => {
+    const { service } = serviceWith();
+
+    await expect(
+      service.create({ ...CREATE_DTO, startDate: '2026-01-01' }, 'org_1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('derives daysOnSite/daysRemaining from a provided schedule', async () => {
+    const { service, create } = serviceWith();
+
+    await service.create(
+      { ...CREATE_DTO, startDate: '2026-01-01', endDate: '2026-01-31' },
+      'org_1',
+    );
+
+    const [[args]] = create.mock.calls;
+    expect(args.data.start_date).toEqual(new Date('2026-01-01'));
+    expect(args.data.end_date).toEqual(new Date('2026-01-31'));
+    expect(args.data.days_on_site + args.data.days_remaining).toBe(30);
+  });
+});
+
+describe('ProjectsService remove() cascade delete', () => {
+  const auditRecord = jest.fn();
+  const auditLogService = {
+    record: auditRecord,
+  } as unknown as AuditLogService;
+  const organizationMembership = {} as unknown as OrganizationMembershipService;
+  const usersService = {} as unknown as UsersService;
+
+  // Every table with a NoAction FK on projects.id (see prisma/schema.prisma)
+  // that remove() must clear before the project row itself can be deleted.
+  const CHILD_TABLES = [
+    'receipts',
+    'payment_intents',
+    'payment_milestones',
+    'estimate_change_requests',
+    'estimate_versions',
+    'boq_lines',
+    'estimates',
+    'design_revisions',
+    'design_documents',
+    'milestones',
+    'planner_sessions',
+    'project_team',
+    'site_activity_logs',
+    'site_cameras',
+  ] as const;
+
+  function serviceWith() {
+    const deleteManyMocks = Object.fromEntries(
+      CHILD_TABLES.map((table) => [
+        table,
+        jest.fn().mockResolvedValue({ count: 1 }),
+      ]),
+    ) as Record<(typeof CHILD_TABLES)[number], jest.Mock>;
+    const projectsDelete = jest.fn().mockResolvedValue({ ...BASE_PROJECT });
+    const prisma = {
+      ...Object.fromEntries(
+        CHILD_TABLES.map((table) => [
+          table,
+          { deleteMany: deleteManyMocks[table] },
+        ]),
+      ),
+      projects: { delete: projectsDelete },
+      $transaction: jest.fn((ops: unknown[]) => Promise.all(ops)),
+    } as unknown as PrismaService;
+    const projectAccessResolver = {
+      getAccessibleProject: jest.fn().mockResolvedValue({ ...BASE_PROJECT }),
+    } as unknown as ProjectAccessResolver;
+    const service = new ProjectsService(
+      prisma,
+      auditLogService,
+      projectAccessResolver,
+      organizationMembership,
+      usersService,
+    );
+    return { service, deleteManyMocks, projectsDelete };
+  }
+
+  it('clears every dependent table before deleting the project row', async () => {
+    const { service, deleteManyMocks, projectsDelete } = serviceWith();
+
+    const result = await service.remove('project_1', {} as never, 'user_1');
+
+    for (const table of CHILD_TABLES) {
+      expect(deleteManyMocks[table]).toHaveBeenCalledWith({
+        where: { project_id: 'project_1' },
+      });
+    }
+    expect(projectsDelete).toHaveBeenCalledWith({
+      where: { id: 'project_1' },
+    });
+    expect(result).toEqual(BASE_PROJECT);
+  });
+
+  it('records a project.delete audit log after the cascade', async () => {
+    const { service } = serviceWith();
+
+    await service.remove('project_1', {} as never, 'user_1');
+
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorUserId: 'user_1',
+        action: 'project.delete',
+        resourceType: 'projects',
+        resourceId: 'project_1',
+      }),
+    );
   });
 });

@@ -28,6 +28,39 @@ export class OrganizationsService {
     });
   }
 
+  async listActiveMembers(organizationId: string) {
+    const assignments = await this.prisma.user_org_roles.findMany({
+      where: { organization_id: organizationId, revoked_at: null },
+      include: { users: true },
+    });
+    return assignments.map((assignment) => ({
+      userId: assignment.user_id,
+      name: assignment.users.name,
+      email: assignment.users.email,
+      roleId: assignment.role_id,
+    }));
+  }
+
+  async updateState(
+    organizationId: string,
+    state: string,
+    actorUserId?: string,
+  ): Promise<organizations> {
+    const updated = await this.prisma.organizations.update({
+      where: { id: organizationId },
+      data: { state },
+    });
+    await this.auditLogService.record({
+      actorUserId,
+      organizationId,
+      action: 'organization.update_state',
+      resourceType: 'organizations',
+      resourceId: organizationId,
+      afterJson: { state },
+    });
+    return updated;
+  }
+
   upsertFromWorkos(data: { id: string; name: string }): Promise<organizations> {
     return this.prisma.organizations.upsert({
       where: { id: data.id },

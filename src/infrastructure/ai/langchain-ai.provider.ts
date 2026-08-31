@@ -1,22 +1,27 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChatOpenAI } from '@langchain/openai';
-import { createAgent, tool } from 'langchain';
 import * as z from 'zod';
 import type {
   AiProvider,
   DrawingType,
-  FloorPlanImage,
   PlannerChatHistoryEntry,
   PlannerGenerateResult,
   PlannerPreferences,
 } from './ai-provider.interface';
 import { FloorPlanImageService } from './floor-plan-image.service';
+import {
+  allocateRoomsToFloors,
+  layoutLockFor,
+  type AllocatedFloor,
+} from './floor-room-allocator';
 import type { Facing } from './floor-plan-prompt';
 
-// Bound cost/latency: at most this many drawings per generate() call.
-const MAX_IMAGES = 12;
 const MAX_FLOORS = 5;
+
+// Text-only call, so generous. It overlaps the image work rather than adding to
+// it, and writePlanNarrative falls back to a written summary when it expires.
+const NARRATIVE_TIMEOUT_MS = 30_000;
 
 const FLOOR_LABELS = [
   'Ground floor',
@@ -26,28 +31,32 @@ const FLOOR_LABELS = [
   'Roof / terrace',
 ];
 
-// Structured plan the agent must return alongside the generated drawings.
+// Structured plan returned alongside the generated drawings. Rooms come from
+// the allocator (source of truth); the model only fills narrative fields.
+// Coerced, not strict: the model returns vastuScore as a bare number ("8")
+// often enough that a strict z.string() threw and dropped the ENTIRE narrative —
+// summary, cost and next step included — to the hardcoded fallback over one
+// field's JSON type. Every field here is display text, so accepting a number and
+// stringifying it loses nothing.
 const PlanSchema = z.object({
-  summary: z.string().describe('2-3 sentence description of the home concept'),
-  rooms: z
-    .array(
-      z.object({
-        name: z.string(),
-        size: z.string().describe('e.g. "12x14 ft"'),
-        floor: z.string().describe('which floor this room is on'),
-      }),
-    )
-    .describe('Every room across all floors'),
-  extraInfo: z.string().describe('Vastu/feature notes worth calling out'),
-  estimatedCost: z.string().describe('Rough construction cost range in INR'),
-  vastuScore: z.string().describe('Vastu compliance rating, e.g. "8/10"'),
-  nextStep: z.string().describe('One-line suggested next action'),
+  summary: z.coerce
+    .string()
+    .describe('2-3 sentence description of the home concept'),
+  extraInfo: z.coerce
+    .string()
+    .describe('Vastu/feature notes worth calling out'),
+  estimatedCost: z.coerce
+    .string()
+    .describe('Rough construction cost range in INR'),
+  vastuScore: z.coerce
+    .string()
+    .describe('Vastu compliance rating, e.g. "8/10"'),
+  nextStep: z.coerce.string().describe('One-line suggested next action'),
 });
 
-// Real AiProvider backed by a LangChain ReAct agent (createAgent). The agent
-// reasons about the home, calls the image tool once per floor per drawing type,
-// and returns the structured plan. Swapped in for StubAiProvider whenever
-// OPENAI_API_KEY is set — see ai.module.ts.
+// Real AiProvider backed by OpenAI chat + image models. Room placement is
+// deterministic in code so gym/home theatre never appear on every floor; image
+// overlays are edited from a base floor plan so electrical matches the walls.
 @Injectable()
 export class LangchainAiProvider implements AiProvider {
   private readonly logger = new Logger(LangchainAiProvider.name);
@@ -57,120 +66,151 @@ export class LangchainAiProvider implements AiProvider {
     private readonly imageService: FloorPlanImageService,
   ) {}
 
+  // Bounded on purpose: this runs inside generatePlan's request budget alongside
+  // the image renders, and the SDK's default is unlimited time with 2 retries —
+  // a stalled narrative could outlast the caller for a field the plan has a
+  // perfectly good fallback for.
   private model(): ChatOpenAI {
     return new ChatOpenAI({
       apiKey: this.config.getOrThrow<string>('openai.apiKey'),
       model: this.config.getOrThrow<string>('openai.chatModel'),
       temperature: 0.3,
+      timeout: NARRATIVE_TIMEOUT_MS,
+      maxRetries: 1,
     });
   }
 
+  // Produces the WRITTEN plan only — rooms per floor, narrative, and the list of
+  // floors it covers. It renders no images.
+  //
+  // Drawing them here is what kept blowing the caller's request window: one
+  // render measures ~50s, and rendering several concurrently to fit the window
+  // provoked transient upstream failures (a bodyless 520, or a socket closing
+  // mid-body) on roughly one call in four, so a floor would silently go missing.
+  // Sequential single-image requests through generateDrawing avoid both problems:
+  // each one is short, and isolated calls do not collide. The client walks
+  // `floors` and asks for them one at a time.
+  //
+  // Room placement is still decided here, once, for the whole house — which is
+  // what stops the gym appearing on every storey and what lets a drawing
+  // requested minutes later match the plan it belongs to.
   async generatePlan(
     preferences: PlannerPreferences,
   ): Promise<PlannerGenerateResult> {
-    const spec = normalize(preferences);
+    const { spec, floors, houseLabels } = this.resolveSpec(preferences);
+    const structured = await this.writePlanNarrative(preferences, floors, spec);
 
-    // Images generated by the tool are collected here (tools return strings to
-    // the agent, so we capture the binary out-of-band via this closure).
-    const collected: FloorPlanImage[] = [];
+    return {
+      ...structured,
+      rooms: floors.flatMap((floor) =>
+        floor.rooms.map((name) => ({
+          name,
+          size: estimateRoomSize(name),
+          floor: floor.label,
+        })),
+      ),
+      floors: houseLabels,
+      floorPlans: [],
+    };
+  }
 
-    const drawTool = tool(
-      async ({ floorLabel, drawingType, rooms }) => {
-        if (collected.length >= MAX_IMAGES) {
-          return `Skipped ${drawingType} for ${floorLabel}: image limit reached.`;
-        }
-        const imageBase64 = await this.imageService.generate({
-          plotWidth: spec.plotWidth,
-          plotDepth: spec.plotDepth,
-          unit: spec.unit,
-          facing: spec.facing,
-          floorLabel,
-          drawingType,
-          bedrooms: spec.bedrooms,
-          bathrooms: spec.bathrooms,
-          kitchenStyle: spec.kitchenStyle,
-          rooms,
-          notes: spec.notes,
-        });
-        collected.push({ floor: floorLabel, drawingType, imageBase64 });
-        return `Generated ${drawingType} drawing for ${floorLabel}.`;
-      },
-      {
-        name: 'generate_floor_plan_image',
-        description:
-          'Render one architectural drawing (floor plan, electrical, plumbing, vastu or elevation) for a single floor. Call once per floor per requested drawing type.',
-        schema: z.object({
-          floorLabel: z
-            .string()
-            .describe(
-              'The floor being drawn, matching one of the planned floors',
-            ),
-          drawingType: z.enum([
-            'floor-plan',
-            'electrical',
-            'plumbing',
-            'vastu',
-            'elevation',
-          ]),
-          rooms: z.array(z.string()).describe('Rooms to place on this floor'),
-        }),
-      },
+  async generateDrawing(
+    preferences: PlannerPreferences,
+    floorLabel: string,
+    drawingType: DrawingType,
+    baseImageBase64: string | null,
+  ): Promise<string> {
+    const { spec, floors, houseLabels } = this.resolveSpec(preferences);
+    const floor = floors.find((f) => f.label === floorLabel);
+    if (!floor) {
+      throw new Error(`Unknown floor "${floorLabel}" for these preferences`);
+    }
+
+    // generateAligned decides for itself whether the base is usable: it edits
+    // from the reference for true overlays and falls back to a text render for
+    // floor-plan, elevation, or a failed edit.
+    return this.imageService.generateAligned(
+      { ...requestFor(spec, floor, houseLabels), drawingType },
+      baseImageBase64,
     );
+  }
 
-    const agent = createAgent({
-      model: this.model(),
-      tools: [drawTool],
-      responseFormat: PlanSchema,
-      systemPrompt:
-        'You are GrihaBandhu, an Indian residential architect assistant. ' +
-        'Design a home from the customer preferences and estimate a realistic ' +
-        'INR construction cost. Respect Vastu. When a floor lists specific ' +
-        'rooms/amenities, place EXACTLY those on that floor and do not move ' +
-        'them elsewhere (e.g. a swimming pool on the roof stays on the roof). ' +
-        'For any floor with no rooms listed, allocate sensibly ' +
-        '(living/kitchen/pooja on the ground floor, bedrooms upstairs). ' +
-        'You MUST call generate_floor_plan_image once for every floor for each ' +
-        'requested drawing type, passing that floor exact rooms, before finishing.',
+  // The single place preferences become concrete rooms. Both the initial plan
+  // and every later on-demand drawing go through it, which is what keeps an
+  // overlay aligned with a floor plan rendered minutes earlier.
+  private resolveSpec(preferences: PlannerPreferences): {
+    spec: NormalizedSpec;
+    floors: AllocatedFloor[];
+    houseLabels: string[];
+  } {
+    const spec = normalize(preferences);
+    const floors = allocateRoomsToFloors({
+      bedrooms: spec.bedrooms,
+      bathrooms: spec.bathrooms,
+      kitchenStyle: spec.kitchenStyle,
+      floors: spec.floors,
+      specials: preferences.specials,
+      features: preferences.features,
     });
+    return { spec, floors, houseLabels: floors.map((f) => f.label) };
+  }
 
-    const floorLines = spec.floors
+  private async writePlanNarrative(
+    preferences: PlannerPreferences,
+    floors: AllocatedFloor[],
+    spec: NormalizedSpec,
+  ): Promise<z.infer<typeof PlanSchema>> {
+    const floorLines = floors
       .map(
         (f) =>
-          `- ${f.label}: ${f.rooms.length ? f.rooms.join(', ') : '(you decide)'}` +
-          (f.notes ? ` [${f.notes}]` : ''),
+          `- ${f.label}: ${f.rooms.length ? f.rooms.join(', ') : '(open / circulation)'}`,
       )
       .join('\n');
 
-    const task =
-      `Design a ${preferences.bhk} home on a ${spec.plotWidth}x${spec.plotDepth} ${spec.unit} plot, ` +
+    const prompt =
+      `You are GrihaBandhu, an Indian residential architect. Write a short plan ` +
+      `narrative for a ${preferences.bhk} home on a ${spec.plotWidth}x${spec.plotDepth} ${spec.unit} plot, ` +
       `${spec.facing}-facing, ${spec.kitchenStyle} kitchen.\n` +
-      `Floors and their assigned rooms:\n${floorLines}\n` +
-      `Overall special rooms: ${preferences.specials.join(', ') || 'none'}. ` +
+      `Room allocation is FIXED (do not move rooms between floors):\n${floorLines}\n` +
       `Features: ${preferences.features.join(', ') || 'none'}. ` +
-      `Vastu preference: ${preferences.vastu}. Budget: ${preferences.budget ?? 'unspecified'}. ` +
-      `Generate these drawing types for each floor: ${spec.drawingTypes.join(', ')}.`;
+      `Vastu preference: ${preferences.vastu}. Budget: ${preferences.budget ?? 'unspecified'}.\n` +
+      `Return ONLY JSON matching: { summary, extraInfo, estimatedCost, vastuScore, nextStep }.`;
 
-    let structured: z.infer<typeof PlanSchema>;
     try {
-      const result = await agent.invoke({
-        messages: [{ role: 'user', content: task }],
-      });
-      structured = result.structuredResponse;
+      const reply = await this.model().invoke([
+        {
+          role: 'system',
+          content:
+            'You output strict JSON only, no markdown. Costs in INR ranges. ' +
+            'Respect the fixed room allocation exactly.',
+        },
+        { role: 'user', content: prompt },
+      ]);
+      const text =
+        typeof reply.content === 'string'
+          ? reply.content
+          : JSON.stringify(reply.content);
+      const json = extractJson(text);
+      return PlanSchema.parse(json);
     } catch (err) {
-      // Reasoning/tool failure shouldn't 500 the whole request if we still got
-      // some drawings — fall back to a minimal plan.
-      this.logger.error(`agent run failed: ${String(err)}`);
-      structured = {
-        summary: 'Draft home concept generated.',
-        rooms: [],
-        extraInfo: '',
-        estimatedCost: 'Estimate pending architect review',
-        vastuScore: 'Preliminary',
-        nextStep: 'Assign an architect for refinement.',
+      this.logger.error(`plan narrative failed: ${String(err)}`);
+      return {
+        summary: `A ${preferences.bhk} concept across ${floors.length} floor(s) on a ${spec.plotWidth}×${spec.plotDepth} ${spec.unit} plot.`,
+        extraInfo: preferences.specials.length
+          ? `Special rooms placed once: ${preferences.specials.join(', ')}.`
+          : '',
+        estimatedCost: preferences.budget
+          ? `Around ${preferences.budget} (indicative)`
+          : 'Estimate pending architect review',
+        vastuScore:
+          preferences.vastu === 'strict'
+            ? '9/10'
+            : preferences.vastu === 'not required'
+              ? 'N/A'
+              : '8/10',
+        nextStep: 'Review drawings with an architect before civil work.',
       };
     }
-
-    return { ...structured, floorPlans: collected };
   }
 
   async chat(
@@ -214,7 +254,28 @@ interface NormalizedSpec {
   kitchenStyle: 'open' | 'separate';
   floors: NormalizedFloor[];
   drawingTypes: DrawingType[];
-  notes?: string;
+}
+
+// The per-floor half of a FloorPlanRequest, minus drawingType. Shared so the
+// initial floor plan and a later overlay describe the same floor identically.
+function requestFor(
+  spec: NormalizedSpec,
+  floor: AllocatedFloor,
+  houseLabels: string[],
+) {
+  return {
+    plotWidth: spec.plotWidth,
+    plotDepth: spec.plotDepth,
+    unit: spec.unit,
+    facing: spec.facing,
+    floorLabel: floor.label,
+    bedrooms: spec.bedrooms,
+    bathrooms: spec.bathrooms,
+    kitchenStyle: spec.kitchenStyle,
+    rooms: floor.rooms,
+    layoutLock: layoutLockFor(floor, houseLabels),
+    notes: floor.notes,
+  };
 }
 
 // The planner form is fuzzy free-text ("3 BHK", "north-facing", "30x40" or a
@@ -233,12 +294,13 @@ function normalize(p: PlannerPreferences): NormalizedSpec {
     floors: resolveFloors(p),
     drawingTypes:
       p.drawingTypes && p.drawingTypes.length ? p.drawingTypes : ['floor-plan'],
-    notes: p.specials.length ? `Include: ${p.specials.join(', ')}` : undefined,
+    // Deliberately no global "Include: specials" notes — specials are assigned
+    // per floor by allocateRoomsToFloors so they do not leak onto every drawing.
   };
 }
 
 // Explicit per-floor assignments win. Otherwise fall back to N auto-allocated
-// floors from the generic labels.
+// floors from the generic labels (rooms filled by allocateRoomsToFloors).
 function resolveFloors(p: PlannerPreferences): NormalizedFloor[] {
   if (p.floorSpecs && p.floorSpecs.length) {
     return p.floorSpecs
@@ -278,4 +340,33 @@ function parseFacing(vastu: string): Facing {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function estimateRoomSize(name: string): string {
+  const n = name.toLowerCase();
+  if (/master bedroom/.test(n)) return '14x16 ft';
+  if (/bedroom/.test(n)) return '12x14 ft';
+  if (/living/.test(n)) return '16x18 ft';
+  if (/dining/.test(n)) return '12x12 ft';
+  if (/kitchen/.test(n)) return '10x12 ft';
+  if (/theatre|theater/.test(n)) return '14x18 ft';
+  if (/gym/.test(n)) return '12x14 ft';
+  if (/pooja|puja/.test(n)) return '8x8 ft';
+  if (/office|study/.test(n)) return '10x12 ft';
+  if (/bath|powder/.test(n)) return '6x8 ft';
+  if (/store|servant/.test(n)) return '8x10 ft';
+  if (/parking/.test(n)) return '12x18 ft';
+  if (/terrace|garden/.test(n)) return 'open';
+  return '10x12 ft';
+}
+
+function extractJson(text: string): unknown {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const raw = fenced?.[1]?.trim() ?? text.trim();
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    return JSON.parse(raw.slice(start, end + 1));
+  }
+  return JSON.parse(raw);
 }

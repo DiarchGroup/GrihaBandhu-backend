@@ -11,6 +11,7 @@ import { AuditLogModule } from './infrastructure/audit/audit-log.module';
 import { AuthorizationModule } from './infrastructure/authorization/authorization.module';
 import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { OtpModule } from './infrastructure/otp/otp.module';
+import { StorageModule } from './infrastructure/storage/storage.module';
 import { TenancyModule } from './infrastructure/tenancy/tenancy.module';
 import { WorkosModule } from './infrastructure/workos/workos.module';
 import { AiPlannerModule } from './modules/ai-planner/ai-planner.module';
@@ -23,12 +24,16 @@ import { BoqModule } from './modules/boq/boq.module';
 import { DesignsModule } from './modules/designs/designs.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { DemoProjectsModule } from './modules/demo-projects/demo-projects.module';
+import { EstimatesModule } from './modules/estimates/estimates.module';
 import { LiveMonitorModule } from './modules/live-monitor/live-monitor.module';
+import { GstRatesModule } from './modules/gst-rates/gst-rates.module';
 import { MaterialsModule } from './modules/materials/materials.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { ProjectMembersModule } from './modules/project-members/project-members.module';
 import { ProjectsModule } from './modules/projects/projects.module';
+import { RolesModule } from './modules/roles/roles.module';
+import { SuppliersModule } from './modules/suppliers/suppliers.module';
 import { UsersModule } from './modules/users/users.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
@@ -45,6 +50,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     AuthorizationModule,
     AuditLogModule,
     AiModule,
+    StorageModule,
     OtpModule,
     HealthModule,
     AuthModule,
@@ -56,8 +62,12 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     ProjectsModule,
     DemoProjectsModule,
     ProjectMembersModule,
+    RolesModule,
     MaterialsModule,
+    SuppliersModule,
+    GstRatesModule,
     BoqModule,
+    EstimatesModule,
     DesignsModule,
     PaymentsModule,
     LiveMonitorModule,

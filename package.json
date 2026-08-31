@@ -21,7 +21,7 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "test:e2e": "NODE_OPTIONS=--experimental-vm-modules jest --config ./test/jest-e2e.json",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev && prisma generate",
     "prisma:studio": "prisma studio",
@@ -31,6 +31,7 @@
     "verify": "pnpm check:harness && pnpm format:check && pnpm lint:check && pnpm build && pnpm test --runInBand"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1105.0",
     "@langchain/core": "^1.0.4",
     "@langchain/openai": "^1.0.3",
     "@nestjs/common": "^11.0.1",
@@ -62,6 +63,7 @@
     "@nestjs/cli": "^11.0.0",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.0.1",
+    "@smithy/types": "^4.16.1",
     "@types/compression": "^1.8.1",
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
@@ -92,7 +94,7 @@
       "js",
       "json",
       "ts"
-    ],
+    ], 
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {

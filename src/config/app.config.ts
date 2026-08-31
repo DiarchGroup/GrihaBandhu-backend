@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import { registerAs } from '@nestjs/config';
 
 const envFilePath = ['.env'];
@@ -96,6 +97,24 @@ export const openaiConfig = registerAs('openai', (): OpenAiConfig => ({
   apiKey: process.env.OPENAI_API_KEY ?? '',
   chatModel: process.env.OPENAI_CHAT_MODEL ?? 'gpt-5.4-mini',
   imageModel: process.env.OPENAI_IMAGE_MODEL ?? 'gpt-image-2',
+}));
+
+export interface StorageConfig {
+  // Absolute root directory for stored binary artifacts (planner drawings).
+  localRoot: string;
+  // Which ObjectStorage implementation storage.module.ts wires up.
+  driver: 'local' | 's3';
+  s3Bucket: string;
+  awsRegion: string;
+}
+
+export const storageConfig = registerAs('storage', (): StorageConfig => ({
+  // path.resolve leaves an absolute value untouched, so production can point
+  // outside the git checkout that cd.yml pulls into.
+  localRoot: path.resolve(process.env.STORAGE_LOCAL_ROOT ?? './var/storage'),
+  driver: (process.env.STORAGE_DRIVER as 'local' | 's3' | undefined) ?? 'local',
+  s3Bucket: process.env.STORAGE_S3_BUCKET ?? '',
+  awsRegion: process.env.AWS_REGION ?? '',
 }));
 
 export const workosConfig = registerAs('workos', (): WorkosConfig => {

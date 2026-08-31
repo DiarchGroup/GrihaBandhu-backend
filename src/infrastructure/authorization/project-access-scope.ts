@@ -1,8 +1,10 @@
+import { ForbiddenException } from '@nestjs/common';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
-import { requireOrganizationId } from '../../common/utils/require-organization-id';
 
 export type ProjectAccessScope =
-  { type: 'ALL' } | { type: 'ORGANIZATION'; organizationId: string };
+  | { type: 'ALL' }
+  | { type: 'ORGANIZATION'; organizationId: string }
+  | { type: 'MEMBER'; userId: string };
 
 export function resolveProjectAccessScope(
   currentUser?: AuthenticatedUser,
@@ -10,8 +12,17 @@ export function resolveProjectAccessScope(
   if (currentUser?.isPlatformAdmin) {
     return { type: 'ALL' };
   }
-  return {
-    type: 'ORGANIZATION',
-    organizationId: requireOrganizationId(currentUser),
-  };
+
+  if (currentUser?.organizationId) {
+    return {
+      type: 'ORGANIZATION',
+      organizationId: currentUser.organizationId,
+    };
+  }
+
+  if (currentUser?.id) {
+    return { type: 'MEMBER', userId: currentUser.id };
+  }
+
+  throw new ForbiddenException('No organization context on this request');
 }

@@ -35,6 +35,12 @@ COPY --from=builder --chown=nestjs:nodejs /app/dist ./dist
 COPY --from=builder --chown=nestjs:nodejs /app/prisma ./prisma
 COPY --chown=nestjs:nodejs package.json ./
 
+# Pre-create and chown the storage root. A named volume mounted onto a path that
+# already exists in the image inherits that path's ownership, which is what makes
+# it writable by uid 1001. Without a volume here, generated drawings vanish on
+# every container replacement while their DB rows survive (each becomes a 404).
+RUN mkdir -p /app/var/storage && chown -R nestjs:nodejs /app/var
+
 USER nestjs
 EXPOSE 3000
 

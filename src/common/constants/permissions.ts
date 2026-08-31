@@ -20,6 +20,7 @@ export const PERMISSIONS = {
   PAYMENT_VIEW: 'payment:view',
   PAYMENT_TRIGGER_REQUEST: 'payment:trigger_request',
   PAYMENT_MARK_PAID: 'payment:mark_paid',
+  PAYMENT_MILESTONE_MANAGE: 'payment_milestone:manage',
   DASHBOARD_VIEW: 'dashboard:view',
   CAMERA_VIEW: 'camera:view',
   INVITATIONS_SEND: 'invitations:send',
@@ -29,6 +30,7 @@ export const PERMISSIONS = {
   DOCUMENT_APPROVE: 'document:approve',
   AUDIT_VIEW: 'audit:view',
   USER_MANAGE: 'user:manage',
+  MATERIAL_MANAGE: 'material:manage',
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -96,6 +98,11 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     category: 'payment',
   },
   {
+    code: PERMISSIONS.PAYMENT_MILESTONE_MANAGE,
+    description: "Create and update a project's payment milestone schedule",
+    category: 'payment',
+  },
+  {
     code: PERMISSIONS.DASHBOARD_VIEW,
     description: 'View the project dashboard',
     category: 'dashboard',
@@ -139,6 +146,11 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     code: PERMISSIONS.USER_MANAGE,
     description: 'Manage users and role assignments',
     category: 'user',
+  },
+  {
+    code: PERMISSIONS.MATERIAL_MANAGE,
+    description: 'Manage the organization material catalog',
+    category: 'material',
   },
 ];
 
@@ -191,9 +203,11 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.PAYMENT_VIEW,
       P.PAYMENT_TRIGGER_REQUEST,
       P.PAYMENT_MARK_PAID,
+      P.PAYMENT_MILESTONE_MANAGE,
       P.INVITATIONS_SEND,
       P.USER_MANAGE,
       P.AUDIT_VIEW,
+      P.MATERIAL_MANAGE,
     ],
   },
   {
@@ -276,6 +290,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.PAYMENT_VIEW,
       P.PAYMENT_TRIGGER_REQUEST,
       P.PAYMENT_MARK_PAID,
+      P.PAYMENT_MILESTONE_MANAGE,
     ],
   },
   {
@@ -291,6 +306,11 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.BOQ_VIEW,
       P.DRAWING_VIEW,
       P.PAYMENT_VIEW,
+      // Product spec 4.3 row 6: "Client or project manager can approve
+      // estimate." Added here (Phase 6) — previously only Org
+      // Admin/PM/Engineer-Consultant held this, a known gap tracked since
+      // the BOQ roadmap review.
+      P.ESTIMATE_APPROVE,
     ],
   },
   {
@@ -308,4 +328,18 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.AUDIT_VIEW,
     ],
   },
+];
+
+// Client onboarding only ever happens through project creation (see
+// ProjectsService.create) — role_client_homeowner is deliberately excluded
+// here so the project-members API can't be used to add a second "client" on
+// the side. role_org_admin is excluded because it's an organization-scoped
+// role, not something assignable per-project.
+export const PROJECT_ASSIGNABLE_ROLE_IDS: string[] = [
+  ROLES.PROJECT_MANAGER,
+  ROLES.SITE_SUPERVISOR,
+  ROLES.ARCHITECT_DESIGNER,
+  ROLES.ENGINEER_CONSULTANT,
+  ROLES.FINANCE_USER,
+  ROLES.READONLY_AUDITOR,
 ];

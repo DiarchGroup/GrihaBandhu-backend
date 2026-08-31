@@ -20,15 +20,37 @@ export const validationSchema = Joi.object({
   // AI planner is optional: without a key the app boots with a stub provider.
   OPENAI_API_KEY: Joi.string().allow('').default(''),
   OPENAI_CHAT_MODEL: Joi.string().default('gpt-5.4-mini'),
-  OPENAI_IMAGE_MODEL: Joi.string().default('gpt-image-1'),
+  OPENAI_IMAGE_MODEL: Joi.string().default('gpt-image-2'),
+
+  // Where generated planner drawings are written. Relative paths resolve
+  // against the process cwd. This directory is the durable store until an S3
+  // driver exists, so production needs an absolute path outside the deployed
+  // checkout or drawings do not survive a re-provision. See .env.example.
+  STORAGE_LOCAL_ROOT: Joi.string().default('./var/storage'),
+  STORAGE_DRIVER: Joi.string().valid('local', 's3').default('local'),
+  // Required only when STORAGE_DRIVER=s3.
+  STORAGE_S3_BUCKET: Joi.string().when('STORAGE_DRIVER', {
+    is: 's3',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
+  AWS_REGION: Joi.string().when('STORAGE_DRIVER', {
+    is: 's3',
+    then: Joi.required(),
+    otherwise: Joi.optional().allow(''),
+  }),
 
   WORKOS_API_KEY: Joi.string().required(),
   WORKOS_CLIENT_ID: Joi.string().required(),
   WORKOS_WEBHOOK_SECRET: Joi.string().required(),
+  // Must be a frontend origin, not the backend's — the callback sets the
+  // wos_session cookie. This default is applied over app.config.ts's own
+  // fallback, so it has to be the frontend's dev port (3001), not the
+  // backend's (3000). Production is checked against FRONTEND_URLS at boot.
   WORKOS_REDIRECT_URI: Joi.string()
     .uri()
     .allow('')
-    .default('http://localhost:3000/callback'),
+    .default('http://localhost:3001/callback'),
   WORKOS_COOKIE_PASSWORD: Joi.string().min(32).required(),
   WORKOS_DEMO_ORGANIZATION_ID: Joi.string().required(),
 

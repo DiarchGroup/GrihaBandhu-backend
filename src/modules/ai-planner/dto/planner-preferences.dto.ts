@@ -39,6 +39,20 @@ export class FloorSpecDto {
 }
 
 export class PlannerPreferencesDto {
+  // Attaches the generated plan to an existing chat thread. Required as a real
+  // field, not decoration: the global ValidationPipe runs with
+  // forbidNonWhitelisted, so without it a client that sends sessionId gets a
+  // 400 and chat/plan correlation is impossible.
+  @ApiPropertyOptional({
+    description:
+      'Attach this plan to an existing chat session, replacing any plan already on it. Omit to start a new session.',
+    example: 'planner_abc123',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  sessionId?: string;
+
   @ApiProperty({ example: '3' })
   @IsString()
   @MinLength(1)
@@ -109,10 +123,12 @@ export class PlannerPreferencesDto {
   floorSpecs?: FloorSpecDto[];
 
   @ApiPropertyOptional({
-    example: ['floor-plan', 'electrical'],
+    deprecated: true,
+    description:
+      'Ignored. Generate renders floor plans only; every other drawing type is requested one at a time via POST drawings. Still accepted so an older client does not trip forbidNonWhitelisted mid-deploy — delete once no client sends it.',
+    example: ['floor-plan'],
     enum: DRAWING_TYPES,
     isArray: true,
-    default: ['floor-plan'],
   })
   @IsOptional()
   @IsArray()

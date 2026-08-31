@@ -61,6 +61,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
         );
       case 'P2025':
         return this.buildBody(HttpStatus.NOT_FOUND, 'Record not found');
+      // Foreign key violation, in either direction: a referenced row is
+      // missing (e.g. writing under an organization not yet mirrored from
+      // WorkOS) or the row being deleted is still referenced. Both are
+      // client-visible conflicts, not server faults.
+      case 'P2003':
+        return this.buildBody(
+          HttpStatus.CONFLICT,
+          'A related record is missing or still referenced',
+        );
       case 'P1001':
         return this.buildBody(
           HttpStatus.SERVICE_UNAVAILABLE,

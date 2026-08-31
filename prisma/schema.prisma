@@ -12,14 +12,115 @@ model boq_lines {
   id            String     @id
   project_id    String
   material_id   String?
+  estimate_id   String?
   label         String
   category      String
   quantity      Float
   unit_rate_inr Int
   unit          String
+  // Existing rows default to APPROVED so today's GET /boq totals keep
+  // including every pre-existing line unchanged. Only estimate draft items
+  // (Phase 2) are created as DRAFT, and stay out of buildBoqResponse()'s
+  // totals until an estimate is approved (Phase 6).
+  status        String     @default("APPROVED")
+  // Itemized cost inputs (Phase 3). All default to 0 so existing lines'
+  // taxable_amount recomputes identically to quantity * unit_rate_inr.
+  wastage_percent     Int      @default(0)
+  margin_percent      Int      @default(0)
+  discount_percent    Int      @default(0)
+  // Snapshot of the last calculation, written by BoqCalculatorService
+  // whenever a line's cost inputs change. Not read for live totals (those
+  // are always recomputed fresh — see BoqService.buildBoqResponse) so a
+  // NULL value on a pre-existing row is harmless; this is forward
+  // preparation for Phase 6's "lock rate snapshots on approval."
+  calculation_version Int      @default(1)
+  rate_snapshot_json  Json?
+  taxable_amount_inr  Int?
+  // Copied from materials.hsn_sac_code at creation for a catalog pick, or
+  // staff-supplied for a free-text custom item (Phase 4). Null means GST
+  // falls back to the flat rate — see GstCalculatorService.
+  hsn_sac_code  String?
   sort_order    Int        @default(0)
+  created_at    DateTime   @default(now())
+  updated_at    DateTime   @updatedAt
   materials     materials? @relation(fields: [material_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   projects      projects   @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estimates     estimates? @relation(fields: [estimate_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([project_id, sort_order])
+  @@index([estimate_id, sort_order])
+}
+
+// A draft/approved wrapper around a set of boq_lines (spec 4.3 row 2:
+// "Estimate draft stores selected item IDs and free-text custom items").
+// No approval action exists yet (Phase 6) — status stays DRAFT for
+// everything created in Phase 2; the column exists now so later phases are
+// additive, not a rewrite.
+model estimates {
+  id          String    @id
+  project_id  String
+  version     Int       @default(1)
+  status      String    @default("DRAFT")
+  approved_by String?
+  approved_at DateTime?
+  created_at  DateTime  @default(now())
+  projects    projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  boq_lines   boq_lines[]
+  estimate_versions estimate_versions[]
+  estimate_change_requests estimate_change_requests[]
+
+  @@index([project_id, status])
+}
+
+// A client's (or PM's) "not yet" branch on an estimate (spec 4.3 row 6,
+// user-requested addition: "review and approve, or raise a request for
+// change, like a ticket"). Deliberately minimal — one reason, one
+// resolution note, no comment thread/assignee/priority. An estimate cannot
+// be approved while it has an OPEN request (see EstimatesService.approve),
+// and only one OPEN request is allowed per estimate at a time.
+model estimate_change_requests {
+  id              String    @id
+  estimate_id     String
+  project_id      String
+  raised_by       String?
+  reason          String
+  status          String    @default("OPEN")
+  resolved_by     String?
+  resolved_at     DateTime?
+  resolution_note String?
+  created_at      DateTime  @default(now())
+  estimates       estimates @relation(fields: [estimate_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  projects        projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([estimate_id, status])
+}
+
+// An immutable point-in-time snapshot of an estimate's items and totals
+// (spec 4.3 row 5: "Compare estimate versions and approved baseline").
+// Created only by an explicit action (EstimatesService.createVersion), not
+// on every edit — Phase 6's approval will call the same logic to snapshot
+// the estimate at approval time, once it exists. snapshot_version counts
+// snapshots of ONE estimate over time; it is a different counter from
+// estimates.version, which counts separate draft/approved estimate cycles
+// per project.
+model estimate_versions {
+  id                  String   @id
+  project_id          String
+  estimate_id         String
+  snapshot_version    Int
+  subtotal_inr        Int
+  cgst_inr            Int
+  sgst_inr            Int
+  igst_inr            Int
+  gst_inr             Int
+  grand_total_inr     Int
+  items_snapshot_json Json
+  created_at          DateTime @default(now())
+  created_by          String?
+  projects            projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estimates           estimates @relation(fields: [estimate_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([estimate_id, snapshot_version])
 }
 
 model contact_messages {
@@ -65,14 +166,69 @@ model franchise_applications {
 }
 
 model materials {
-  id          String      @id
-  name        String
-  category    String
-  unit        String
-  rate_inr    Int
-  selected    Int         @default(0)
-  description String      @default("")
-  boq_lines   boq_lines[]
+  id              String           @id
+  organization_id String?
+  name            String
+  category        String
+  unit            String
+  rate_inr        Int
+  selected        Int              @default(0)
+  description     String           @default("")
+  item_type       String           @default("MATERIAL")
+  hsn_sac_code    String?
+  supplier_id     String?
+  boq_lines       boq_lines[]
+  material_rates  material_rates[]
+  organizations   organizations?   @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  suppliers       suppliers?       @relation(fields: [supplier_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([organization_id, category])
+  @@index([supplier_id])
+}
+
+// Descriptive catalog metadata only (name/contact) — no ordering/procurement
+// workflow. organization_id is required, not nullable: unlike materials,
+// suppliers has no shared/platform-wide concept in the spec.
+model suppliers {
+  id              String      @id
+  organization_id String
+  name            String
+  contact_info    String      @default("")
+  created_at      DateTime    @default(now())
+  materials       materials[]
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([organization_id])
+}
+
+// Append-only rate history for a material. materials.rate_inr stays the
+// synced "current price" so every existing reader (BoqService.addLine, GET
+// /materials) keeps working unchanged; this table is additive, not a
+// replacement. Creating a new rate closes the prior open-ended row
+// (effective_to = now) rather than updating it in place.
+model material_rates {
+  id             String    @id
+  material_id    String
+  rate_inr       Int
+  effective_from DateTime  @default(now())
+  effective_to   DateTime?
+  materials      materials @relation(fields: [material_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([material_id, effective_from])
+}
+
+// National HSN/SAC tax schedule — NOT organization-scoped, since a GST rate
+// for a given code is government-mandated and shared by every tenant. Managed
+// by platform admins only (see GstRatesController) so no single organization
+// admin can alter tax data that every other organization's estimates rely on.
+model gst_rates {
+  id             String    @id
+  hsn_sac_code   String
+  rate_percent   Int
+  effective_from DateTime  @default(now())
+  effective_to   DateTime?
+
+  @@index([hsn_sac_code, effective_from])
 }
 
 model milestones {
@@ -112,21 +268,54 @@ model payment_milestones {
   projects           projects          @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 }
 
+// No FK to planner_sessions yet: ADD CONSTRAINT fails on any pre-existing
+// orphan row in the shared database, and deleting production rows inside a
+// migration is not acceptable. Run the orphan check in
+// docs/exec-plans/tech-debt-tracker.md and add the relation once it returns 0.
 model planner_messages {
   id         String @id
   session_id String
   sender     String
   message    String
   created_at String
+
+  @@index([session_id])
 }
 
 model planner_sessions {
-  id               String   @id
+  id               String           @id
   project_id       String
   preferences_json String
   result_json      String
   created_at       String
-  projects         projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  planner_images   planner_images[]
+  projects         projects         @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+// One persisted drawing produced by the AI planner. The bytes live in
+// ObjectStorage under `storage_key`; this row is the only thing that maps an
+// opaque image id to them, and the sole source of truth for a plan's drawings
+// (result_json holds text fields only).
+//
+// No project_id column on purpose: authorization walks
+// imageId -> planner_sessions.project_id -> ProjectAccessResolver, which reuses
+// the existing scope helper instead of a denormalized column that can drift.
+model planner_images {
+  id               String           @id
+  session_id       String
+  floor            String
+  drawing_type     String
+  storage_key      String
+  content_type     String           @default("image/png")
+  bytes            Int
+  // created_at is a String to match the rest of the planner tables (ISO 8601).
+  created_at       String
+  // Preserves the provider's emission order; ISO created_at strings can tie
+  // within the same millisecond.
+  sort_order       Int              @default(0)
+  planner_sessions planner_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([session_id, sort_order])
 }
 
 model project_team {
@@ -153,8 +342,24 @@ model projects {
   total_budget_inr   Int
   last_updated_at    String
   alert_text         String
+  // Manually set by an org admin via the "Set status" action — see
+  // PROJECT_STATUSES for the fixed set of legal values. Not derived from
+  // progress/budget/schedule.
+  status             String               @default("In Progress")
+  // Optional project schedule. Set together (both or neither) — when both
+  // are present, days_on_site/days_remaining/total duration are derived from
+  // them rather than taken from the manually-entered columns above.
+  start_date         DateTime?            @db.Date
+  end_date           DateTime?            @db.Date
+  // Place of supply for GST intra-/inter-state determination (Phase 4) —
+  // the project's physical site location, not the billing organization's
+  // registered address.
+  site_state         String?
   organizations      organizations        @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
   boq_lines          boq_lines[]
+  estimates          estimates[]
+  estimate_versions  estimate_versions[]
+  estimate_change_requests estimate_change_requests[]
   design_documents   design_documents[]
   design_revisions   design_revisions[]
   milestones         milestones[]
@@ -175,10 +380,15 @@ model projects {
 model organizations {
   id         String       @id
   name       String
+  // Supplier's registered state for GST intra-/inter-state determination
+  // (Phase 4) — compared against the project's site_state.
+  state      String?
   created_at DateTime     @default(now())
   updated_at DateTime     @updatedAt
   projects   projects[]
   audit_logs audit_logs[]
+  materials  materials[]
+  suppliers  suppliers[]
 }
 
 model audit_logs {
