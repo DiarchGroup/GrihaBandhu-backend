@@ -35,6 +35,18 @@ model boq_lines {
   // preparation for Phase 6's "lock rate snapshots on approval."
   calculation_version Int      @default(1)
   rate_snapshot_json  Json?
+  // Takeoff provenance for planner-generated estimate lines. Existing/manual
+  // rows keep the defaults and need no backfill.
+  raw_quantity           Float?
+  effective_quantity     Float?
+  assembly_code          String?
+  source_category        String?
+  confidence_class       String     @default("DIRECT")
+  line_source            String     @default("MANUAL")
+  formula_version        Int        @default(1)
+  calculation_inputs_json Json?
+  is_provisional         Boolean    @default(false)
+  override_reason        String?
   taxable_amount_inr  Int?
   // Copied from materials.hsn_sac_code at creation for a catalog pick, or
   // staff-supplied for a free-text custom item (Phase 4). Null means GST
@@ -63,13 +75,31 @@ model estimates {
   status      String    @default("DRAFT")
   approved_by String?
   approved_at DateTime?
+  source_type             String    @default("MANUAL")
+  planner_session_id      String?
+  design_revision         String?
+  estimate_level          String    @default("PRELIMINARY")
+  input_hash              String?
+  input_snapshot_json     Json?
+  assumptions_json        Json?
+  rate_book_version       String?
+  calculation_version     Int       @default(1)
+  confidence_summary_json Json?
+  cost_low_inr            Int?
+  cost_high_inr            Int?
+  exclusions_json         Json?
+  generated_at            DateTime?
+  published_by            String?
+  published_at            DateTime?
   created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
   projects    projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   boq_lines   boq_lines[]
   estimate_versions estimate_versions[]
   estimate_change_requests estimate_change_requests[]
 
   @@index([project_id, status])
+  @@unique([project_id, input_hash])
 }
 
 // A client's (or PM's) "not yet" branch on an estimate (spec 4.3 row 6,
@@ -115,12 +145,16 @@ model estimate_versions {
   gst_inr             Int
   grand_total_inr     Int
   items_snapshot_json Json
+  input_snapshot_json Json?
+  assumptions_json    Json?
+  rate_book_version   String?
+  calculation_version Int?
   created_at          DateTime @default(now())
   created_by          String?
   projects            projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
   estimates           estimates @relation(fields: [estimate_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@index([estimate_id, snapshot_version])
+  @@unique([estimate_id, snapshot_version])
 }
 
 model contact_messages {
@@ -215,6 +249,42 @@ model material_rates {
   materials      materials @relation(fields: [material_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([material_id, effective_from])
+}
+
+// Administratively imported, immutable estimating rate books. Estimation never
+// calls government or supplier sites live; only approved dated rows are read.
+model estimate_rate_books {
+  id              String   @id
+  organization_id String
+  project_id      String?
+  version         String
+  source_category String
+  location        String
+  effective_date  DateTime
+  effective_to    DateTime?
+  approved_by     String?
+  approved_at     DateTime
+  created_at      DateTime @default(now())
+  items           estimate_rate_items[]
+
+  @@unique([organization_id, version])
+  @@index([organization_id, source_category, location, effective_date])
+  @@index([project_id])
+}
+
+model estimate_rate_items {
+  id                 String              @id
+  rate_book_id       String
+  assembly_code      String
+  label              String
+  unit               String
+  source_item_code   String
+  base_rate_inr      Int
+  adjustment_percent Float               @default(0)
+  rate_books         estimate_rate_books @relation(fields: [rate_book_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([rate_book_id, assembly_code])
+  @@index([assembly_code, unit])
 }
 
 // National HSN/SAC tax schedule — NOT organization-scoped, since a GST rate
