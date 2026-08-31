@@ -125,14 +125,8 @@ describe('ProjectsService.findMineForUser', () => {
       },
     });
     expect(result).toEqual([{ id: 'project_1' }]);
-import { BadRequestException } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client';
-import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
-import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
-import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
-import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { UsersService } from '../users/users.service';
-import { ProjectsService } from './projects.service';
+  });
+
 
 const BASE_PROJECT = {
   id: 'project_1',
