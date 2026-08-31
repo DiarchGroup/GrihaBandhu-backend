@@ -86,10 +86,7 @@ export class DemoProjectsService {
       );
     }
 
-    const valid = await this.otpProvider.verify(
-      pending.provider_verification_id,
-      dto.code,
-    );
+    const valid = await this.otpProvider.verify(pending.phone, dto.code);
     if (!valid) {
       throw new BadRequestException('Invalid or expired verification code');
     }

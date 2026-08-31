@@ -34,26 +34,26 @@ export class StubOtpProvider implements OtpProvider {
     const verificationId = `otpstub_${randomUUID()}`;
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const expiresAt = new Date(Date.now() + CODE_TTL_MS);
-    this.pending.set(verificationId, { code, expiresAt });
+    this.pending.set(phone, { code, expiresAt });
     this.logger.warn(
       `[dev-only] OTP for ${phone}: ${code} (verificationId=${verificationId}, expires ${expiresAt.toISOString()})`,
     );
     return Promise.resolve({ verificationId, expiresAt });
   }
 
-  async verify(verificationId: string, code: string): Promise<boolean> {
+  async verify(phone: string, code: string): Promise<boolean> {
     this.assertNotProduction();
-    const entry = this.pending.get(verificationId);
+    const entry = this.pending.get(phone);
     if (!entry) {
       return Promise.resolve(false);
     }
     if (entry.expiresAt < new Date()) {
-      this.pending.delete(verificationId);
+      this.pending.delete(phone);
       return Promise.resolve(false);
     }
     const valid = entry.code === code;
     if (valid) {
-      this.pending.delete(verificationId);
+      this.pending.delete(phone);
     }
     return Promise.resolve(valid);
   }

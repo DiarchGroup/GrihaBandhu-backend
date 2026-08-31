@@ -22,6 +22,15 @@ export const validationSchema = Joi.object({
   OPENAI_CHAT_MODEL: Joi.string().default('gpt-5.4-mini'),
   OPENAI_IMAGE_MODEL: Joi.string().default('gpt-image-2'),
 
+  // Set all three to enable Twilio Verify. The OTP module rejects partial
+  // configuration and refuses the in-memory development provider in production.
+  TWILIO_ACCOUNT_SID: Joi.string().allow('').default(''),
+  TWILIO_AUTH_TOKEN: Joi.string().allow('').default(''),
+  TWILIO_VERIFY_SERVICE_SID: Joi.string()
+    .pattern(/^VA[0-9a-fA-F]{32}$/)
+    .allow('')
+    .default(''),
+
   // Where generated planner drawings are written. Relative paths resolve
   // against the process cwd. This directory is the durable store until an S3
   // driver exists, so production needs an absolute path outside the deployed
