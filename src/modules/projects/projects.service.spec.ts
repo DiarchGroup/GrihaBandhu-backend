@@ -126,7 +126,7 @@ describe('ProjectsService.findMineForUser', () => {
     });
     expect(result).toEqual([{ id: 'project_1' }]);
   });
-
+});
 
 const BASE_PROJECT = {
   id: 'project_1',
