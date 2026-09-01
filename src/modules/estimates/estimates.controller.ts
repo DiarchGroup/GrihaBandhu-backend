@@ -29,6 +29,21 @@ export class EstimatesController {
   constructor(private readonly estimatesService: EstimatesService) {}
 
   @RequireProjectPermission(PERMISSIONS.ESTIMATE_GENERATE)
+  @Post('from-planner/preview')
+  @ApiOperation({
+    summary:
+      'Estimate floor-plan quantities and return relevant catalogue materials without creating an estimate',
+  })
+  previewFromPlanner(
+    @Param('projectId') projectId: string,
+    @Body() dto: GenerateEstimateFromPlannerDto,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.estimatesService.previewFromPlanner(projectId, scope, dto);
+  }
+
+  @RequireProjectPermission(PERMISSIONS.ESTIMATE_GENERATE)
   @Post('from-planner')
   @ApiOperation({
     summary:

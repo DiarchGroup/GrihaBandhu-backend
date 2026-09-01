@@ -96,6 +96,11 @@ export class EstimatesService {
       projectId,
       dto.plannerSessionId,
     );
+    if (!dto.materialSelections?.length) {
+      throw new BadRequestException(
+        'Preview quantities and select the required catalogue materials before creating an estimate',
+      );
+    }
     const inputHash = hashInput(dto);
     const existing = await this.prisma.estimates.findFirst({
       where: { project_id: projectId, input_hash: inputHash },
@@ -113,7 +118,6 @@ export class EstimatesService {
     const generated = this.floorPlanEstimator.estimate(
       dto,
       catalog,
-      project.organization_id,
       dto.projectLocation,
       importedRates,
     );
@@ -214,6 +218,22 @@ export class EstimatesService {
     });
 
     return this.withTotals(projectId, created);
+  }
+
+  async previewFromPlanner(
+    projectId: string,
+    scope: ProjectAccessScope,
+    dto: GenerateEstimateFromPlannerDto,
+  ) {
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
+    await this.getPlannerSessionOrThrow(projectId, dto.plannerSessionId);
+    const catalog = await this.materialsService.findAll(undefined, {
+      organizationId: project.organization_id,
+    });
+    return this.floorPlanEstimator.preview(dto, catalog);
   }
 
   async importRateBook(
@@ -611,7 +631,6 @@ export class EstimatesService {
     const generated = this.floorPlanEstimator.estimate(
       merged,
       catalog,
-      project.organization_id,
       merged.projectLocation,
       importedRates,
     );

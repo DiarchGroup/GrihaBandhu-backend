@@ -3,13 +3,14 @@
 **Status:** Implemented; QS calibration pending
 **Owner:** Codex
 **Started:** 2026-08-31
-**Last updated:** 2026-08-31
+**Last updated:** 2026-09-01
 
 ## Outcome
 
-A homeowner can generate a traceable preliminary estimate from a persisted AI
-planner session. An admin can review and publish it, after which the homeowner
-can approve it into the official BOQ or request changes.
+A homeowner first reviews floor-plan quantity requirements, selects a relevant
+catalog material for each material requirement, and only then creates a
+traceable preliminary estimate. An admin can review and publish it, after which
+the homeowner can approve it into the official BOQ or request changes.
 
 ## Context
 
@@ -21,6 +22,7 @@ versioned formulae.
 ## Acceptance Criteria
 
 - [x] Planner-derived drafts are idempotent, project-scoped, and visible to both roles.
+- [x] Quantity preview creates no estimate and final generation requires explicit catalog choices.
 - [x] Generated items record formula, confidence, rate, and assumption provenance.
 - [x] Only an admin-published estimate can be approved into the official BOQ.
 - [x] Regeneration supersedes unapproved planner drafts without changing an approved BOQ.
@@ -32,6 +34,7 @@ versioned formulae.
 - [x] Add persisted estimator provenance and workflow state.
 - [x] Add deterministic calculation, generation, recalculation, override, and publish APIs.
 - [x] Add homeowner generation and admin review/publish UI.
+- [x] Separate quantity takeoff from catalog-material selection.
 - [x] Add approved supplier/PWD/CPWD rate-book imports and resolution hierarchy.
 - [x] Update product documentation and verification evidence.
 
@@ -40,6 +43,7 @@ versioned formulae.
 - 2026-08-31: Reconciled the existing frontend estimate contracts with the current backend.
 - 2026-08-31: Implemented generation, provenance, overrides, recalculation, publication, rate books, and concurrency guards.
 - 2026-08-31: Backend verification passed with 221 tests; frontend build, typecheck, and 180 non-database tests passed.
+- 2026-09-01: Added a non-persisting quantity preview and mandatory user material selection before estimate creation.
 
 ## Decisions
 
@@ -49,6 +53,9 @@ versioned formulae.
 - **Decision:** Use typed formula functions and the existing material catalog in v1.
   - **Why:** Inputs are already structured; image/CAD takeoff is a separate future capability.
   - **Consequences:** Structural and MEP quantities are visibly parametric or provisional.
+- **Decision:** Keep takeoff preview transient instead of adding a separate table.
+  - **Why:** Recomputing deterministic quantities at final submission avoids stale drafts and duplicate storage.
+  - **Consequences:** No estimate or BOQ line exists until all required catalog materials are selected and validated.
 
 ## Verification
 

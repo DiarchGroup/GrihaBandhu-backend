@@ -33,6 +33,11 @@ interface EstimateContext {
   wallMaterial: string;
 }
 
+interface EstimateMeasurements {
+  context: EstimateContext;
+  floorAreas: number[];
+}
+
 export interface GeneratedEstimateLine {
   materialId?: string;
   label: string;
@@ -64,6 +69,31 @@ export interface GeneratedEstimate {
   rateBookVersions: string[];
 }
 
+export interface EstimateMaterialOption {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  rateInr: number;
+}
+
+export interface EstimateQuantityRequirement {
+  assemblyCode: string;
+  label: string;
+  category: string;
+  unit: string;
+  rawQuantity: number;
+  effectiveQuantity: number;
+  wastagePercent: number;
+  confidenceClass: Confidence;
+  requiresMaterialSelection: boolean;
+  materialOptions: EstimateMaterialOption[];
+}
+
+export interface EstimateQuantityPreview {
+  requirements: EstimateQuantityRequirement[];
+}
+
 export interface EstimateRateCandidate {
   assemblyCode: string;
   label: string;
@@ -90,7 +120,7 @@ const ASSEMBLIES: Assembly[] = [
     category: 'Civil and structural',
     unit: 'cum',
     materialIds: ['ready-mix'],
-    keywords: ['ready mix', 'm25'],
+    keywords: ['ready mix', 'm25', 'concrete'],
     confidence: 'PARAMETRIC',
     wastagePercent: 3,
     fallbackRate: tierRate(5_200, 5_400, 5_800),
@@ -103,7 +133,7 @@ const ASSEMBLIES: Assembly[] = [
     category: 'Civil and structural',
     unit: 'kg',
     materialIds: ['tmt-fe500'],
-    keywords: ['tmt fe 500', 'reinforcement'],
+    keywords: ['tmt fe 500', 'reinforcement', 'tmt', 'steel'],
     confidence: 'PARAMETRIC',
     wastagePercent: 5,
     fallbackRate: tierRate(59, 61, 66),
@@ -115,7 +145,7 @@ const ASSEMBLIES: Assembly[] = [
     category: 'Masonry',
     unit: 'piece',
     materialIds: ['aac-block', 'red-brick'],
-    keywords: ['aac block', 'red brick', 'fly ash brick'],
+    keywords: ['aac block', 'red brick', 'fly ash brick', 'block', 'brick'],
     confidence: 'PARAMETRIC',
     wastagePercent: 5,
     fallbackRate: tierRate(7, 9, 12),
@@ -127,7 +157,7 @@ const ASSEMBLIES: Assembly[] = [
     category: 'Masonry',
     unit: 'bag',
     materialIds: ['opc-53', 'ppc-cement'],
-    keywords: ['opc 53', 'ppc cement'],
+    keywords: ['opc 53', 'ppc cement', 'cement'],
     confidence: 'PARAMETRIC',
     wastagePercent: 3,
     fallbackRate: tierRate(385, 420, 450),
@@ -139,7 +169,7 @@ const ASSEMBLIES: Assembly[] = [
     category: 'Masonry',
     unit: 'cft',
     materialIds: ['river-sand', 'm-sand'],
-    keywords: ['river sand', 'm-sand'],
+    keywords: ['river sand', 'm-sand', 'sand'],
     confidence: 'PARAMETRIC',
     wastagePercent: 5,
     fallbackRate: tierRate(46, 54, 62),
@@ -151,7 +181,7 @@ const ASSEMBLIES: Assembly[] = [
     category: 'Flooring and tiling',
     unit: 'sqft',
     materialIds: ['vitrified-tile'],
-    keywords: ['vitrified floor tile'],
+    keywords: ['vitrified floor tile', 'tile'],
     confidence: 'DIRECT',
     wastagePercent: 8,
     fallbackRate: tierRate(60, 86, 160),
@@ -163,7 +193,7 @@ const ASSEMBLIES: Assembly[] = [
     category: 'Finishes',
     unit: 'kg',
     materialIds: ['wall-primer'],
-    keywords: ['wall putty', 'primer'],
+    keywords: ['wall putty', 'primer', 'putty'],
     confidence: 'PARAMETRIC',
     wastagePercent: 5,
     fallbackRate: tierRate(28, 32, 42),
@@ -175,7 +205,7 @@ const ASSEMBLIES: Assembly[] = [
     category: 'Finishes',
     unit: 'litre',
     materialIds: ['asian-royale'],
-    keywords: ['interior', 'emulsion', 'royale'],
+    keywords: ['interior', 'emulsion', 'royale', 'paint'],
     confidence: 'PARAMETRIC',
     wastagePercent: 5,
     fallbackRate: tierRate(280, 440, 650),
@@ -239,68 +269,62 @@ const ASSEMBLIES: Assembly[] = [
 export class FloorPlanEstimatorService {
   constructor(private readonly boqCalculator: BoqCalculatorService) {}
 
+  preview(
+    input: GenerateEstimateFromPlannerDto,
+    catalog: materials[],
+  ): EstimateQuantityPreview {
+    const { context } = this.measure(input);
+    return {
+      requirements: ASSEMBLIES.map((assembly) => {
+        const rawQuantity = roundQuantity(assembly.quantity(context));
+        const calculated = this.boqCalculator.computeLine({
+          quantity: rawQuantity,
+          unitRateInr: 0,
+          wastagePercent: assembly.wastagePercent,
+          marginPercent: 0,
+          discountPercent: 0,
+        });
+        const requiresMaterialSelection = !!assembly.materialIds?.length;
+        return {
+          assemblyCode: assembly.code,
+          label: assembly.label,
+          category: assembly.category,
+          unit: assembly.unit,
+          rawQuantity,
+          effectiveQuantity: calculated.effectiveQuantity,
+          wastagePercent: assembly.wastagePercent,
+          confidenceClass: assembly.confidence,
+          requiresMaterialSelection,
+          materialOptions: requiresMaterialSelection
+            ? this.materialOptions(assembly, catalog, context.wallMaterial)
+            : [],
+        };
+      }),
+    };
+  }
+
   estimate(
     input: GenerateEstimateFromPlannerDto,
     catalog: materials[],
-    organizationId: string,
     location: string,
     importedRates: EstimateRateCandidate[] = [],
   ): GeneratedEstimate {
-    if (!input.floors.length || input.floors.length > 5) {
-      throw new BadRequestException('Provide between one and five floors');
-    }
-
-    const areaFactor = input.dimensionUnit === 'ft' ? 1 / SQFT_PER_SQM : 1;
-    const floorAreas = input.floors.map((floor) => {
-      const roomArea = (floor.rooms ?? []).reduce(
-        (sum, room) => sum + room.length * room.width,
-        0,
-      );
-      const raw = floor.builtUpArea ?? roomArea;
-      if (!Number.isFinite(raw) || raw <= 0) {
-        throw new BadRequestException(
-          `Confirm built-up area or complete room dimensions for ${floor.label}`,
-        );
-      }
-      return raw * areaFactor;
-    });
-
-    const rooms = input.floors.flatMap((floor) => floor.rooms ?? []);
-    const context: EstimateContext = {
-      areaSqM: floorAreas.reduce((sum, area) => sum + area, 0),
-      roomCount: rooms.length || input.floors.length * 4,
-      bathroomCount: rooms.filter((room) => /bath|toilet|wc/i.test(room.name))
-        .length,
-      floorCount: input.floors.length,
-      structuralSystem: input.structuralSystem,
-      finishTier: input.finishTier,
-      wallMaterial: `${input.externalWallMaterial} ${input.internalWallMaterial}`,
-    };
+    const { context, floorAreas } = this.measure(input);
+    const selectedMaterials = this.selectedMaterials(input, catalog, context);
 
     const generatedAt = new Date();
     const lines = ASSEMBLIES.map((assembly) => {
-      const importedRate = this.resolveImportedRate(assembly, importedRates);
-      const material = this.resolveMaterial(
-        assembly,
-        catalog,
-        organizationId,
-        context.wallMaterial,
-      );
-      const organizationMaterial =
-        material?.organization_id === organizationId ? material : undefined;
-      const chosenImported =
-        importedRate?.sourceCategory === 'SUPPLIER_QUOTE' ||
-        !organizationMaterial
-          ? importedRate
-          : undefined;
+      const material = selectedMaterials.get(assembly.code);
+      const chosenImported = material
+        ? undefined
+        : this.resolveImportedRate(assembly, importedRates);
       const rawQuantity = roundQuantity(assembly.quantity(context));
       const unitRateInr = chosenImported
         ? Math.round(
             chosenImported.baseRateInr *
               (1 + chosenImported.adjustmentPercent / 100),
           )
-        : (organizationMaterial?.rate_inr ??
-          assembly.fallbackRate(input.finishTier));
+        : (material?.rate_inr ?? assembly.fallbackRate(input.finishTier));
       const calculated = this.boqCalculator.computeLine({
         quantity: rawQuantity,
         unitRateInr,
@@ -310,17 +334,15 @@ export class FloorPlanEstimatorService {
       });
       const rateSource = chosenImported
         ? chosenImported.sourceCategory
-        : organizationMaterial
-          ? 'ORGANIZATION_CATALOG'
+        : material
+          ? 'CATALOG_SELECTION'
           : 'PROVISIONAL_BENCHMARK';
 
       return {
-        materialId: organizationMaterial?.id,
-        label:
-          chosenImported?.label ?? organizationMaterial?.name ?? assembly.label,
-        category: assembly.category,
-        unit:
-          chosenImported?.unit ?? organizationMaterial?.unit ?? assembly.unit,
+        materialId: material?.id,
+        label: chosenImported?.label ?? material?.name ?? assembly.label,
+        category: material?.category ?? assembly.category,
+        unit: chosenImported?.unit ?? material?.unit ?? assembly.unit,
         quantity: rawQuantity,
         rawQuantity,
         effectiveQuantity: calculated.effectiveQuantity,
@@ -332,9 +354,7 @@ export class FloorPlanEstimatorService {
           ...calculated.rateSnapshot,
           source: rateSource,
           sourceItemCode:
-            chosenImported?.sourceItemCode ??
-            organizationMaterial?.id ??
-            assembly.code,
+            chosenImported?.sourceItemCode ?? material?.id ?? assembly.code,
           location: chosenImported?.location ?? location,
           effectiveAt:
             chosenImported?.effectiveDate.toISOString() ??
@@ -433,14 +453,103 @@ export class FloorPlanEstimatorService {
       )[0];
   }
 
-  private resolveMaterial(
+  private measure(input: GenerateEstimateFromPlannerDto): EstimateMeasurements {
+    if (!input.floors.length || input.floors.length > 5) {
+      throw new BadRequestException('Provide between one and five floors');
+    }
+    const areaFactor = input.dimensionUnit === 'ft' ? 1 / SQFT_PER_SQM : 1;
+    const floorAreas = input.floors.map((floor) => {
+      const roomArea = (floor.rooms ?? []).reduce(
+        (sum, room) => sum + room.length * room.width,
+        0,
+      );
+      const raw = floor.builtUpArea ?? roomArea;
+      if (!Number.isFinite(raw) || raw <= 0) {
+        throw new BadRequestException(
+          `Confirm built-up area or complete room dimensions for ${floor.label}`,
+        );
+      }
+      return raw * areaFactor;
+    });
+    const rooms = input.floors.flatMap((floor) => floor.rooms ?? []);
+    return {
+      floorAreas,
+      context: {
+        areaSqM: floorAreas.reduce((sum, area) => sum + area, 0),
+        roomCount: rooms.length || input.floors.length * 4,
+        bathroomCount: rooms.filter((room) => /bath|toilet|wc/i.test(room.name))
+          .length,
+        floorCount: input.floors.length,
+        structuralSystem: input.structuralSystem,
+        finishTier: input.finishTier,
+        wallMaterial: `${input.externalWallMaterial} ${input.internalWallMaterial}`,
+      },
+    };
+  }
+
+  private selectedMaterials(
+    input: GenerateEstimateFromPlannerDto,
+    catalog: materials[],
+    context: EstimateContext,
+  ): Map<string, materials> {
+    const selections = new Map<string, string>();
+    for (const selection of input.materialSelections ?? []) {
+      if (selections.has(selection.assemblyCode)) {
+        throw new BadRequestException(
+          `Select only one material for ${selection.assemblyCode}`,
+        );
+      }
+      selections.set(selection.assemblyCode, selection.materialId);
+    }
+
+    const selected = new Map<string, materials>();
+    for (const assembly of ASSEMBLIES) {
+      if (!assembly.materialIds?.length) {
+        if (selections.has(assembly.code)) {
+          throw new BadRequestException(
+            `${assembly.code} does not accept a catalogue material`,
+          );
+        }
+        continue;
+      }
+      const materialId = selections.get(assembly.code);
+      if (!materialId) {
+        throw new BadRequestException(
+          `Select a catalogue material for ${assembly.label}`,
+        );
+      }
+      const material = this.materialOptions(
+        assembly,
+        catalog,
+        context.wallMaterial,
+      ).find((option) => option.id === materialId);
+      if (!material) {
+        throw new BadRequestException(
+          `Material ${materialId} is not available for ${assembly.label}`,
+        );
+      }
+      selected.set(
+        assembly.code,
+        catalog.find((item) => item.id === material.id)!,
+      );
+      selections.delete(assembly.code);
+    }
+    if (selections.size) {
+      throw new BadRequestException(
+        `Unknown material requirement ${selections.keys().next().value}`,
+      );
+    }
+    return selected;
+  }
+
+  private materialOptions(
     assembly: Assembly,
     catalog: materials[],
-    organizationId: string,
     wallMaterial: string,
-  ): materials | undefined {
+  ): EstimateMaterialOption[] {
     const candidates = catalog.filter(
       (material) =>
+        material.item_type === 'MATERIAL' &&
         normalizeUnit(material.unit) === normalizeUnit(assembly.unit),
     );
     const preferredWallId = /aac/i.test(wallMaterial)
@@ -453,12 +562,19 @@ export class FloorPlanEstimatorService {
     const matches = (material: materials) =>
       ids.includes(material.id) ||
       (assembly.keywords ?? []).some((word) =>
-        material.name.toLowerCase().includes(word),
+        `${material.name} ${material.category}`.toLowerCase().includes(word),
       );
-    return candidates.find(
-      (material) =>
-        material.organization_id === organizationId && matches(material),
-    );
+    const rank = (material: materials) => (ids.includes(material.id) ? 0 : 1);
+    return candidates
+      .filter(matches)
+      .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+      .map((material) => ({
+        id: material.id,
+        name: material.name,
+        category: material.category,
+        unit: material.unit,
+        rateInr: material.rate_inr,
+      }));
   }
 }
 

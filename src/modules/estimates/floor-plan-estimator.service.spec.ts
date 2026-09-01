@@ -18,6 +18,17 @@ const BASE_INPUT: GenerateEstimateFromPlannerDto = {
   internalWallMaterial: 'AAC block',
   internalWallThicknessMm: 100,
   finishTier: 'STANDARD',
+  materialSelections: [
+    { assemblyCode: 'RCC_M25', materialId: 'ready-mix' },
+    { assemblyCode: 'REBAR_FE500', materialId: 'tmt-fe500' },
+    { assemblyCode: 'WALLING_UNITS', materialId: 'aac-block' },
+    { assemblyCode: 'MASONRY_CEMENT', materialId: 'ppc-cement' },
+    { assemblyCode: 'MASONRY_SAND', materialId: 'm-sand' },
+    { assemblyCode: 'FLOOR_FINISH', materialId: 'vitrified-tile' },
+    { assemblyCode: 'WALL_PUTTY_PRIMER', materialId: 'wall-primer' },
+    { assemblyCode: 'INTERIOR_PAINT', materialId: 'asian-royale' },
+    { assemblyCode: 'WINDOWS', materialId: 'upvc-window' },
+  ],
   floors: [
     {
       label: 'Ground floor',
@@ -34,14 +45,19 @@ const CATALOG = [
   material('ready-mix', 'M25 Ready Mix Concrete', 'cum', 5400),
   material('tmt-fe500', 'TMT Fe 500 Steel', 'kg', 61),
   material('aac-block', 'AAC Blocks', 'piece', 72),
+  material('ppc-cement', 'PPC Cement', 'bag', 420),
+  material('m-sand', 'M-Sand', 'cft', 54),
   material('vitrified-tile', 'Vitrified Floor Tile', 'sqft', 86),
+  material('wall-primer', 'Wall Primer', 'kg', 32),
+  material('asian-royale', 'Asian Royale Interior Emulsion', 'litre', 440),
+  material('upvc-window', 'UPVC Window', 'sqft', 520),
 ];
 
 describe('FloorPlanEstimatorService', () => {
   const service = new FloorPlanEstimatorService(new BoqCalculatorService());
 
   it('produces traceable direct, parametric, and provisional lines', () => {
-    const result = service.estimate(BASE_INPUT, CATALOG, 'org_1', 'Delhi');
+    const result = service.estimate(BASE_INPUT, CATALOG, 'Delhi');
 
     expect(result.confidenceSummary.DIRECT).toBeGreaterThan(0);
     expect(result.confidenceSummary.PARAMETRIC).toBeGreaterThan(0);
@@ -58,7 +74,7 @@ describe('FloorPlanEstimatorService', () => {
     });
     expect(concrete?.rateSnapshot).toEqual(
       expect.objectContaining({
-        source: 'ORGANIZATION_CATALOG',
+        source: 'CATALOG_SELECTION',
         sourceItemCode: 'ready-mix',
         location: 'Delhi',
       }),
@@ -75,7 +91,6 @@ describe('FloorPlanEstimatorService', () => {
         floors: [{ label: 'Ground floor', builtUpArea: 1076.391 }],
       },
       CATALOG,
-      'org_1',
       'Delhi',
     );
 
@@ -105,7 +120,6 @@ describe('FloorPlanEstimatorService', () => {
         ],
       },
       CATALOG,
-      'org_1',
       'Delhi',
     );
 
@@ -117,13 +131,12 @@ describe('FloorPlanEstimatorService', () => {
       service.estimate(
         { ...BASE_INPUT, floors: [{ label: 'Ground floor' }] },
         CATALOG,
-        'org_1',
         'Delhi',
       ),
     ).toThrow(BadRequestException);
   });
 
-  it('applies supplier, organization catalog, State PWD, and CPWD precedence', () => {
+  it('uses selected catalogue rates and imported rates only for allowances', () => {
     const rates = [
       {
         assemblyCode: 'RCC_M25',
@@ -138,9 +151,9 @@ describe('FloorPlanEstimatorService', () => {
         rateBookVersion: 'CPWD-2026',
       },
       {
-        assemblyCode: 'MASONRY_SAND',
-        label: 'State PWD sand',
-        unit: 'cft',
+        assemblyCode: 'ELECTRICAL_POINTS',
+        label: 'State PWD electrical points',
+        unit: 'point',
         sourceCategory: 'STATE_PWD_SOR' as const,
         sourceItemCode: 'PWD-4.2',
         location: 'Delhi',
@@ -148,18 +161,6 @@ describe('FloorPlanEstimatorService', () => {
         baseRateInr: 70,
         adjustmentPercent: 0,
         rateBookVersion: 'PWD-2026',
-      },
-      {
-        assemblyCode: 'WINDOWS',
-        label: 'CPWD uPVC windows',
-        unit: 'sqft',
-        sourceCategory: 'CPWD_PAR' as const,
-        sourceItemCode: 'PAR-WINDOW',
-        location: 'India',
-        effectiveDate: new Date('2026-01-01'),
-        baseRateInr: 4_000,
-        adjustmentPercent: 5,
-        rateBookVersion: 'PAR-2026',
       },
       {
         assemblyCode: 'RCC_M25',
@@ -175,33 +176,55 @@ describe('FloorPlanEstimatorService', () => {
       },
     ];
 
-    const result = service.estimate(
-      BASE_INPUT,
-      CATALOG,
-      'org_1',
-      'Delhi',
-      rates,
-    );
+    const result = service.estimate(BASE_INPUT, CATALOG, 'Delhi', rates);
     const rcc = result.lines.find((line) => line.assemblyCode === 'RCC_M25');
     const rebar = result.lines.find(
       (line) => line.assemblyCode === 'REBAR_FE500',
     );
-    const sand = result.lines.find(
-      (line) => line.assemblyCode === 'MASONRY_SAND',
-    );
-    const windows = result.lines.find(
-      (line) => line.assemblyCode === 'WINDOWS',
+    const electrical = result.lines.find(
+      (line) => line.assemblyCode === 'ELECTRICAL_POINTS',
     );
 
-    expect(rcc?.rateSnapshot.source).toBe('SUPPLIER_QUOTE');
-    expect(rcc?.unitRateInr).toBe(5_900);
-    expect(rebar?.rateSnapshot.source).toBe('ORGANIZATION_CATALOG');
-    expect(sand?.rateSnapshot.source).toBe('STATE_PWD_SOR');
-    expect(windows?.rateSnapshot.source).toBe('CPWD_PAR');
-    expect(windows?.unitRateInr).toBe(4_200);
+    expect(rcc?.rateSnapshot.source).toBe('CATALOG_SELECTION');
+    expect(rcc?.unitRateInr).toBe(5_400);
+    expect(rebar?.rateSnapshot.source).toBe('CATALOG_SELECTION');
+    expect(electrical?.rateSnapshot.source).toBe('STATE_PWD_SOR');
+    expect(electrical?.unitRateInr).toBe(70);
     expect(result.rateBookVersions).toEqual(
-      expect.arrayContaining(['QUOTE-17', 'PWD-2026', 'PAR-2026']),
+      expect.arrayContaining(['GB-PARAMETRIC-2026.1', 'PWD-2026']),
     );
+  });
+
+  it('previews quantities and relevant material choices without creating lines', () => {
+    const preview = service.preview(BASE_INPUT, CATALOG);
+    const walling = preview.requirements.find(
+      (line) => line.assemblyCode === 'WALLING_UNITS',
+    );
+    const labour = preview.requirements.find(
+      (line) => line.assemblyCode === 'CONSTRUCTION_LABOUR',
+    );
+
+    expect(walling).toMatchObject({
+      rawQuantity: 4500,
+      requiresMaterialSelection: true,
+    });
+    expect(walling?.materialOptions.map((option) => option.id)).toEqual([
+      'aac-block',
+    ]);
+    expect(labour).toMatchObject({
+      requiresMaterialSelection: false,
+      materialOptions: [],
+    });
+  });
+
+  it('rejects estimate creation until every material requirement is selected', () => {
+    expect(() =>
+      service.estimate(
+        { ...BASE_INPUT, materialSelections: [] },
+        CATALOG,
+        'Delhi',
+      ),
+    ).toThrow('Select a catalogue material for M25 Ready Mix Concrete');
   });
 });
 

@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsIn,
   IsNumber,
@@ -60,6 +61,20 @@ export class EstimateFloorDto {
   @ValidateNested({ each: true })
   @Type(() => EstimateRoomDto)
   rooms?: EstimateRoomDto[];
+}
+
+export class EstimateMaterialSelectionDto {
+  @ApiProperty({ example: 'MASONRY_CEMENT' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(100)
+  assemblyCode: string;
+
+  @ApiProperty({ example: 'material_abc123' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  materialId: string;
 }
 
 export class GenerateEstimateFromPlannerDto {
@@ -144,4 +159,16 @@ export class GenerateEstimateFromPlannerDto {
   @ValidateNested({ each: true })
   @Type(() => EstimateFloorDto)
   floors: EstimateFloorDto[];
+
+  @ApiPropertyOptional({
+    type: [EstimateMaterialSelectionDto],
+    description:
+      'One explicit catalogue material choice for each material requirement returned by the preview endpoint.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => EstimateMaterialSelectionDto)
+  materialSelections?: EstimateMaterialSelectionDto[];
 }

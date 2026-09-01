@@ -39,6 +39,9 @@ const PLANNER_INPUT: GenerateEstimateFromPlannerDto = {
   internalWallMaterial: 'AAC block',
   internalWallThicknessMm: 100,
   finishTier: 'STANDARD',
+  materialSelections: [
+    { assemblyCode: 'MASONRY_CEMENT', materialId: 'material_1' },
+  ],
   floors: [{ label: 'Ground floor', builtUpArea: 900 }],
 };
 const MATERIAL = {
@@ -221,6 +224,29 @@ describe('EstimatesService.createFromPlanner', () => {
     await expect(
       service.createFromPlanner('project_1', SCOPE, PLANNER_INPUT),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('does not create an estimate before material selection', async () => {
+    const findEstimate = jest.fn();
+    const { service } = serviceWith({
+      prisma: {
+        planner_sessions: {
+          findFirst: jest.fn().mockResolvedValue({
+            preferences_json: '{"bhk":"3"}',
+            result_json: '{"summary":"plan"}',
+          }),
+        },
+        estimates: { findFirst: findEstimate },
+      },
+    });
+
+    await expect(
+      service.createFromPlanner('project_1', SCOPE, {
+        ...PLANNER_INPUT,
+        materialSelections: [],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(findEstimate).not.toHaveBeenCalled();
   });
 });
 
