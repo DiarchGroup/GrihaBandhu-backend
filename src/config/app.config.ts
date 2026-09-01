@@ -133,3 +133,32 @@ export const workosConfig = registerAs('workos', (): WorkosConfig => {
     demoOrganizationId: process.env.WORKOS_DEMO_ORGANIZATION_ID ?? '',
   };
 });
+
+export interface OtpConfig {
+  // 'stub' (default) or 'twilio' — see src/infrastructure/otp/otp.module.ts.
+  provider: string;
+}
+
+export const otpConfig = registerAs('otp', (): OtpConfig => ({
+  provider: process.env.OTP_PROVIDER ?? 'stub',
+}));
+
+export interface TwilioConfig {
+  accountSid: string;
+  authToken: string;
+  verifyServiceSid: string;
+  // Legacy SMS-only settings kept for compatibility during migration. They are
+  // not used by the Twilio Verify implementation.
+  phoneNumber: string;
+  messagingServiceSid: string;
+  smsTemplate: string;
+}
+
+export const twilioConfig = registerAs('twilio', (): TwilioConfig => ({
+  accountSid: process.env.TWILIO_ACCOUNT_SID ?? '',
+  authToken: process.env.TWILIO_AUTH_TOKEN ?? '',
+  verifyServiceSid: process.env.TWILIO_VERIFY_SERVICE_SID ?? '',
+  phoneNumber: process.env.TWILIO_PHONE_NUMBER ?? '',
+  messagingServiceSid: process.env.TWILIO_MESSAGING_SERVICE_SID ?? '',
+  smsTemplate: process.env.TWILIO_SMS_TEMPLATE ?? '',
+}));

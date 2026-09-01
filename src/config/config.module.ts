@@ -5,6 +5,8 @@ import {
   databaseConfig,
   envFilePath,
   openaiConfig,
+  otpConfig,
+  twilioConfig,
   storageConfig,
   workosConfig,
 } from './app.config';
@@ -19,6 +21,9 @@ import { validationSchema } from './validation.schema';
         appConfig,
         databaseConfig,
         openaiConfig,
+        workosConfig,
+        otpConfig,
+        twilioConfig,
         storageConfig,
         workosConfig,
       ],

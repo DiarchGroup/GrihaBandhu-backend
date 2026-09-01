@@ -53,4 +53,26 @@ export const validationSchema = Joi.object({
     .default('http://localhost:3001/callback'),
   WORKOS_COOKIE_PASSWORD: Joi.string().min(32).required(),
   WORKOS_DEMO_ORGANIZATION_ID: Joi.string().required(),
+
+  // OTP delivery is stub-only (dev/testing) unless explicitly switched to a
+  // real provider — defaulting to 'stub' means an environment that never
+  // sets this var is completely unaffected.
+  OTP_PROVIDER: Joi.string().valid('stub', 'twilio').default('stub'),
+  // Twilio Verify is the supported OTP implementation. The legacy SMS-only
+  // values remain allowed but are not required for the Verify flow.
+  TWILIO_ACCOUNT_SID: Joi.string()
+    .allow('')
+    .when('OTP_PROVIDER', { is: 'twilio', then: Joi.string().required() })
+    .default(''),
+  TWILIO_AUTH_TOKEN: Joi.string()
+    .allow('')
+    .when('OTP_PROVIDER', { is: 'twilio', then: Joi.string().required() })
+    .default(''),
+  TWILIO_VERIFY_SERVICE_SID: Joi.string()
+    .allow('')
+    .when('OTP_PROVIDER', { is: 'twilio', then: Joi.string().required() })
+    .default(''),
+  TWILIO_PHONE_NUMBER: Joi.string().allow('').default(''),
+  TWILIO_MESSAGING_SERVICE_SID: Joi.string().allow('').default(''),
+  TWILIO_SMS_TEMPLATE: Joi.string().allow('').default(''),
 });
