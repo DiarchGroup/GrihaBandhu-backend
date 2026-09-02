@@ -15,6 +15,7 @@ export const PERMISSIONS = {
   PROJECT_DELETE: 'project:delete',
   BOQ_VIEW: 'boq:view',
   BOQ_CREATE_ESTIMATE: 'boq:create_estimate',
+  ESTIMATE_GENERATE: 'estimate:generate',
   DRAWING_VIEW: 'drawing:view',
   DRAWING_UPLOAD_REVISION: 'drawing:upload_revision',
   PAYMENT_VIEW: 'payment:view',
@@ -71,6 +72,11 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
     code: PERMISSIONS.BOQ_CREATE_ESTIMATE,
     description: 'Create/update BOQ estimate lines',
     category: 'boq',
+  },
+  {
+    code: PERMISSIONS.ESTIMATE_GENERATE,
+    description: 'Generate a preliminary estimate from a project plan',
+    category: 'estimate',
   },
   {
     code: PERMISSIONS.DRAWING_VIEW,
@@ -199,6 +205,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.DOCUMENT_APPROVE,
       P.BOQ_VIEW,
       P.BOQ_CREATE_ESTIMATE,
+      P.ESTIMATE_GENERATE,
       P.ESTIMATE_APPROVE,
       P.PAYMENT_VIEW,
       P.PAYMENT_TRIGGER_REQUEST,
@@ -228,6 +235,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.DOCUMENT_APPROVE,
       P.BOQ_VIEW,
       P.BOQ_CREATE_ESTIMATE,
+      P.ESTIMATE_GENERATE,
       P.ESTIMATE_APPROVE,
       P.PAYMENT_VIEW,
       P.PAYMENT_TRIGGER_REQUEST,
@@ -249,6 +257,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.DRAWING_UPLOAD_REVISION,
       P.BOQ_VIEW,
       P.BOQ_CREATE_ESTIMATE,
+      P.ESTIMATE_GENERATE,
     ],
   },
   {
@@ -304,6 +313,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.DASHBOARD_VIEW,
       P.CAMERA_VIEW,
       P.BOQ_VIEW,
+      P.ESTIMATE_GENERATE,
       P.DRAWING_VIEW,
       P.PAYMENT_VIEW,
       // Product spec 4.3 row 6: "Client or project manager can approve

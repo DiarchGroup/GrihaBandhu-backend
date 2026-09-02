@@ -15,6 +15,7 @@ export interface LineCostInputs {
 
 export interface LineCostResult {
   taxableAmountInr: number;
+  effectiveQuantity: number;
   calculationVersion: number;
   rateSnapshot: Record<string, unknown>;
 }
@@ -39,6 +40,7 @@ export class BoqCalculatorService {
 
     return {
       taxableAmountInr,
+      effectiveQuantity,
       calculationVersion: CALCULATION_VERSION,
       rateSnapshot: {
         calculationVersion: CALCULATION_VERSION,

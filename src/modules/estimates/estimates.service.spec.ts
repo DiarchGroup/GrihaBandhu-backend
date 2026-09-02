@@ -12,6 +12,8 @@ import { BoqTotalsService } from '../boq/boq-totals.service';
 import { MaterialsService } from '../materials/materials.service';
 import { PaymentsService } from '../payments/payments.service';
 import { EstimatesService } from './estimates.service';
+import { FloorPlanEstimatorService } from './floor-plan-estimator.service';
+import type { GenerateEstimateFromPlannerDto } from './dto/generate-estimate-from-planner.dto';
 
 const SCOPE = { type: 'ALL' as const };
 const PROJECT = { id: 'project_1', organization_id: 'org_1' };
@@ -22,6 +24,26 @@ const DRAFT_ESTIMATE = {
   status: 'DRAFT',
 };
 const APPROVED_ESTIMATE = { ...DRAFT_ESTIMATE, status: 'APPROVED' };
+const PUBLISHED_ESTIMATE = { ...DRAFT_ESTIMATE, status: 'PUBLISHED' };
+const PLANNER_INPUT: GenerateEstimateFromPlannerDto = {
+  plannerSessionId: 'planner_1',
+  designRevision: 'drawing_1',
+  projectLocation: 'Pune, Maharashtra',
+  dimensionUnit: 'ft',
+  plotWidth: 30,
+  plotDepth: 50,
+  floorHeightM: 3,
+  structuralSystem: 'RCC_FRAME',
+  externalWallMaterial: 'AAC block',
+  externalWallThicknessMm: 200,
+  internalWallMaterial: 'AAC block',
+  internalWallThicknessMm: 100,
+  finishTier: 'STANDARD',
+  materialSelections: [
+    { assemblyCode: 'MASONRY_CEMENT', materialId: 'material_1' },
+  ],
+  floors: [{ label: 'Ground floor', builtUpArea: 900 }],
+};
 const MATERIAL = {
   id: 'material_1',
   name: 'OPC 53 Grade Cement',
@@ -47,6 +69,7 @@ function serviceWith(overrides: {
   getAccessibleProject?: jest.Mock;
   findOneMaterial?: jest.Mock;
   boqTotals?: BoqTotalsService;
+  floorPlanEstimator?: FloorPlanEstimatorService;
 }) {
   const auditRecord = jest.fn();
   const audit = { record: auditRecord } as unknown as AuditLogService;
@@ -59,6 +82,7 @@ function serviceWith(overrides: {
     overrides.findOneMaterial ?? jest.fn().mockResolvedValue(MATERIAL);
   const materialsService = {
     findOne: findOneMaterial,
+    findAll: jest.fn().mockResolvedValue([]),
   } as unknown as MaterialsService;
   const prisma = (overrides.prisma ?? {}) as unknown as PrismaService;
   const boqTotals =
@@ -80,6 +104,8 @@ function serviceWith(overrides: {
     new BoqCalculatorService(),
     boqTotals,
     paymentsService,
+    overrides.floorPlanEstimator ??
+      ({ estimate: jest.fn() } as unknown as FloorPlanEstimatorService),
   );
   return {
     service,
@@ -146,6 +172,157 @@ describe('EstimatesService.createDraft', () => {
   });
 });
 
+describe('EstimatesService.createFromPlanner', () => {
+  it('returns the existing idempotent estimate without regenerating lines', async () => {
+    const estimate = jest.fn();
+    const plannerSession = jest.fn().mockResolvedValue({
+      id: 'planner_1',
+      project_id: 'project_1',
+      preferences_json: '{"bhk":"3"}',
+      result_json: '{"summary":"plan"}',
+    });
+    const existing = {
+      ...DRAFT_ESTIMATE,
+      source_type: 'PLANNER',
+      input_hash: 'saved',
+    };
+    const { service } = serviceWith({
+      prisma: {
+        planner_sessions: { findFirst: plannerSession },
+        estimates: { findFirst: jest.fn().mockResolvedValue(existing) },
+        boq_lines: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+      floorPlanEstimator: { estimate } as unknown as FloorPlanEstimatorService,
+    });
+
+    const result = await service.createFromPlanner(
+      'project_1',
+      SCOPE,
+      PLANNER_INPUT,
+      'user_1',
+    );
+
+    expect(result.id).toBe('estimate_1');
+    expect(plannerSession).toHaveBeenCalledWith({
+      where: { id: 'planner_1', project_id: 'project_1' },
+    });
+    expect(estimate).not.toHaveBeenCalled();
+  });
+
+  it('rejects a planner session without a completed result', async () => {
+    const { service } = serviceWith({
+      prisma: {
+        planner_sessions: {
+          findFirst: jest.fn().mockResolvedValue({
+            preferences_json: '{"bhk":"3"}',
+            result_json: '{}',
+          }),
+        },
+      },
+    });
+
+    await expect(
+      service.createFromPlanner('project_1', SCOPE, PLANNER_INPUT),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('does not create an estimate before material selection', async () => {
+    const findEstimate = jest.fn();
+    const { service } = serviceWith({
+      prisma: {
+        planner_sessions: {
+          findFirst: jest.fn().mockResolvedValue({
+            preferences_json: '{"bhk":"3"}',
+            result_json: '{"summary":"plan"}',
+          }),
+        },
+        estimates: { findFirst: findEstimate },
+      },
+    });
+
+    await expect(
+      service.createFromPlanner('project_1', SCOPE, {
+        ...PLANNER_INPUT,
+        materialSelections: [],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(findEstimate).not.toHaveBeenCalled();
+  });
+});
+
+describe('EstimatesService.importRateBook', () => {
+  it('stores supplier quotes as approved project-specific versioned rates', async () => {
+    const create = jest.fn((args: Prisma.estimate_rate_booksCreateArgs) =>
+      Promise.resolve({
+        ...args.data,
+        id: 'rate_book_1',
+        version: 'QUOTE-17',
+        source_category: 'SUPPLIER_QUOTE',
+        location: 'Pune, Maharashtra',
+        items: [{ id: 'rate_item_1' }],
+      }),
+    );
+    const { service, auditRecord } = serviceWith({
+      prisma: { estimate_rate_books: { create } },
+    });
+
+    await service.importRateBook(
+      'project_1',
+      SCOPE,
+      {
+        version: 'QUOTE-17',
+        sourceCategory: 'SUPPLIER_QUOTE',
+        location: 'Pune, Maharashtra',
+        effectiveDate: '2026-08-01',
+        items: [
+          {
+            assemblyCode: 'RCC_M25',
+            label: 'Supplier M25',
+            unit: 'cum',
+            sourceItemCode: 'QUOTE-17-1',
+            baseRateInr: 5900,
+          },
+        ],
+      },
+      'admin_1',
+    );
+
+    const [[args]] = create.mock.calls;
+    expect(args.data.project_id).toBe('project_1');
+    expect(args.data.approved_by).toBe('admin_1');
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'estimate.rate_book.import' }),
+    );
+  });
+
+  it('rejects a rate book whose end date is not later than its start date', async () => {
+    const create = jest.fn();
+    const { service } = serviceWith({
+      prisma: { estimate_rate_books: { create } },
+    });
+
+    await expect(
+      service.importRateBook('project_1', SCOPE, {
+        version: 'PWD-17',
+        sourceCategory: 'STATE_PWD_SOR',
+        location: 'Pune, Maharashtra',
+        effectiveDate: '2026-08-01',
+        effectiveTo: '2026-08-01',
+        items: [
+          {
+            assemblyCode: 'RCC_M25',
+            label: 'State PWD M25',
+            unit: 'cum',
+            sourceItemCode: 'PWD-17-1',
+            baseRateInr: 5800,
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
 describe('EstimatesService.findOne', () => {
   it('404s when the estimate does not belong to the project', async () => {
     const { service } = serviceWith({
@@ -180,7 +357,13 @@ describe('EstimatesService.addItem', () => {
     const boqCreate = jest.fn();
     const { service } = serviceWith({
       prisma: {
-        estimates: { findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE) },
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE),
+          update: jest.fn().mockResolvedValue({
+            ...DRAFT_ESTIMATE,
+            status: 'ADMIN_REVIEW',
+          }),
+        },
         boq_lines: { create: boqCreate },
       },
     });
@@ -576,12 +759,106 @@ describe('EstimatesService.compareVersions', () => {
   });
 });
 
+describe('EstimatesService.publish', () => {
+  it('creates an immutable snapshot and exposes a verified estimate', async () => {
+    const editable = {
+      ...DRAFT_ESTIMATE,
+      status: 'ADMIN_REVIEW',
+      source_type: 'PLANNER',
+    };
+    const item = { id: 'line_1', is_provisional: true };
+    const updateMany = jest.fn((_args: Prisma.estimatesUpdateManyArgs) =>
+      Promise.resolve({ count: 1 }),
+    );
+    const { service, auditRecord } = serviceWith({
+      prisma: {
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(editable),
+          updateMany,
+        },
+        boq_lines: { findMany: jest.fn().mockResolvedValue([item]) },
+        estimate_change_requests: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+      },
+    });
+    jest.spyOn(service, 'createVersion').mockResolvedValue({
+      snapshot_version: 2,
+    } as never);
+
+    const result = await service.publish(
+      'project_1',
+      SCOPE,
+      'estimate_1',
+      'admin_1',
+    );
+
+    const [[updateArgs]] = updateMany.mock.calls;
+    expect(updateArgs.where).toEqual({
+      id: 'estimate_1',
+      status: 'ADMIN_REVIEW',
+    });
+    expect(updateArgs.data.status).toBe('PUBLISHED');
+    expect(updateArgs.data.estimate_level).toBe('VERIFIED');
+    expect(updateArgs.data.published_by).toBe('admin_1');
+    expect(result.status).toBe('PUBLISHED');
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'estimate.publish' }),
+    );
+  });
+
+  it('rejects publishing an empty estimate', async () => {
+    const { service } = serviceWith({
+      prisma: {
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue({
+            ...DRAFT_ESTIMATE,
+            status: 'ADMIN_REVIEW',
+          }),
+        },
+        boq_lines: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+    });
+
+    await expect(
+      service.publish('project_1', SCOPE, 'estimate_1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects a stale simultaneous publish claim', async () => {
+    const editable = { ...DRAFT_ESTIMATE, status: 'ADMIN_REVIEW' };
+    const { service } = serviceWith({
+      prisma: {
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(editable),
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
+        boq_lines: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ id: 'line_1', is_provisional: false }]),
+        },
+        estimate_change_requests: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+      },
+    });
+    jest.spyOn(service, 'createVersion').mockResolvedValue({
+      snapshot_version: 1,
+    } as never);
+
+    await expect(
+      service.publish('project_1', SCOPE, 'estimate_1'),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
 describe('EstimatesService.approve', () => {
   function draftPrismaFor() {
-    return {
+    const prisma = {
       estimates: {
-        findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE),
-        update: jest.fn().mockResolvedValue(DRAFT_ESTIMATE),
+        findFirst: jest.fn().mockResolvedValue(PUBLISHED_ESTIMATE),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       boq_lines: {
         findMany: jest.fn().mockResolvedValue([]),
@@ -596,8 +873,12 @@ describe('EstimatesService.approve', () => {
       estimate_change_requests: {
         findFirst: jest.fn().mockResolvedValue(null),
       },
-      $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+      $transaction: jest.fn(),
     };
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof prisma) => Promise<unknown>) => callback(prisma),
+    );
+    return prisma;
   }
 
   it('409s when the estimate has an open change request', async () => {
@@ -622,17 +903,31 @@ describe('EstimatesService.approve', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it('allows only one caller to claim a published estimate for approval', async () => {
+    const prisma = draftPrismaFor();
+    prisma.estimates.updateMany.mockResolvedValue({ count: 0 });
+    const { service } = serviceWith({ prisma });
+
+    await expect(
+      service.approve('project_1', SCOPE, 'estimate_1', {}),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.boq_lines.updateMany).not.toHaveBeenCalled();
+  });
+
   it('freezes the estimate and its lines, and never touches payments by default', async () => {
     const prisma = draftPrismaFor();
     const { service, auditRecord, createMilestone } = serviceWith({ prisma });
 
     await service.approve('project_1', SCOPE, 'estimate_1', {}, 'user_1');
 
-    const [[estimateUpdateArgs]] = prisma.estimates.update.mock.calls as [
-      [Prisma.estimatesUpdateArgs],
+    const [[estimateUpdateArgs]] = prisma.estimates.updateMany.mock.calls as [
+      [Prisma.estimatesUpdateManyArgs],
     ];
-    expect(estimateUpdateArgs.where).toEqual({ id: 'estimate_1' });
-    expect(estimateUpdateArgs.data.status).toBe('APPROVED');
+    expect(estimateUpdateArgs.where).toEqual({
+      id: 'estimate_1',
+      status: 'PUBLISHED',
+    });
+    expect(estimateUpdateArgs.data.status).toBe('USER_APPROVED');
 
     const [[lineUpdateArgs]] = prisma.boq_lines.updateMany.mock.calls as [
       [Prisma.boq_linesUpdateManyArgs],
@@ -681,13 +976,19 @@ describe('EstimatesService.approve', () => {
 });
 
 describe('EstimatesService.requestChanges', () => {
-  it('creates an OPEN change request for a draft estimate', async () => {
+  it('creates an OPEN change request for a published estimate', async () => {
     const create = jest.fn((args: Prisma.estimate_change_requestsCreateArgs) =>
       Promise.resolve({ ...args.data }),
     );
     const { service, auditRecord } = serviceWith({
       prisma: {
-        estimates: { findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE) },
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(PUBLISHED_ESTIMATE),
+          update: jest.fn().mockResolvedValue({
+            ...PUBLISHED_ESTIMATE,
+            status: 'CHANGES_REQUESTED',
+          }),
+        },
         estimate_change_requests: {
           findFirst: jest.fn().mockResolvedValue(null),
           create,
@@ -718,7 +1019,9 @@ describe('EstimatesService.requestChanges', () => {
     const create = jest.fn();
     const { service } = serviceWith({
       prisma: {
-        estimates: { findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE) },
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(PUBLISHED_ESTIMATE),
+        },
         estimate_change_requests: {
           findFirst: jest
             .fn()
@@ -758,7 +1061,10 @@ describe('EstimatesService.listChangeRequests', () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const { service } = serviceWith({
       prisma: {
-        estimates: { findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE) },
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE),
+          update: jest.fn(),
+        },
         estimate_change_requests: { findMany },
       },
     });
@@ -778,7 +1084,10 @@ describe('EstimatesService.resolveChangeRequest', () => {
   it('404s when the change request does not exist for the estimate', async () => {
     const { service } = serviceWith({
       prisma: {
-        estimates: { findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE) },
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE),
+          update: jest.fn(),
+        },
         estimate_change_requests: {
           findFirst: jest.fn().mockResolvedValue(null),
         },
@@ -799,7 +1108,13 @@ describe('EstimatesService.resolveChangeRequest', () => {
   it('409s when the change request is already resolved', async () => {
     const { service } = serviceWith({
       prisma: {
-        estimates: { findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE) },
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE),
+          update: jest.fn().mockResolvedValue({
+            ...DRAFT_ESTIMATE,
+            status: 'ADMIN_REVIEW',
+          }),
+        },
         estimate_change_requests: {
           findFirst: jest
             .fn()
@@ -826,7 +1141,13 @@ describe('EstimatesService.resolveChangeRequest', () => {
     );
     const { service, auditRecord } = serviceWith({
       prisma: {
-        estimates: { findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE) },
+        estimates: {
+          findFirst: jest.fn().mockResolvedValue(DRAFT_ESTIMATE),
+          update: jest.fn().mockResolvedValue({
+            ...DRAFT_ESTIMATE,
+            status: 'ADMIN_REVIEW',
+          }),
+        },
         estimate_change_requests: {
           findFirst: jest.fn().mockResolvedValue(openRequest),
           update,

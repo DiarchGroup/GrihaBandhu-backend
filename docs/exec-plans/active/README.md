@@ -7,6 +7,7 @@
 - [2026-08-11: BOQ Estimator Phase 4 — GST automation](2026-08-11-boq-gst-automation-phase4.md)
 - [2026-08-11: BOQ Estimator Phase 5 — Estimate comparison (versions)](2026-08-11-boq-estimate-versions-phase5.md)
 - [2026-08-11: BOQ Estimator Phase 6 — Approval, change requests, and export](2026-08-11-boq-approval-phase6.md)
+- [2026-08-31: Floor plan to reviewed BOQ](2026-08-31-floor-plan-reviewed-boq.md)
 
 Add active plans here using `YYYY-MM-DD-short-name.md` and the parent
 [template](../TEMPLATE.md).
