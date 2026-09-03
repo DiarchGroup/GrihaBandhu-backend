@@ -13,6 +13,7 @@ import { RequireProjectPermission } from '../../common/decorators/project-permis
 import { PERMISSIONS } from '../../common/constants/permissions';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
+import { AddProjectMemberByEmailDto } from './dto/add-project-member-by-email.dto';
 import { AddProjectMemberDto } from './dto/add-project-member.dto';
 import { UpdateProjectMemberDto } from './dto/update-project-member.dto';
 import { ProjectMembersService } from './project-members.service';
@@ -45,6 +46,26 @@ export class ProjectMembersController {
   ) {
     const scope = resolveProjectAccessScope(currentUser);
     return this.projectMembersService.add(
+      projectId,
+      scope,
+      dto,
+      currentUser?.id,
+    );
+  }
+
+  @RequireProjectPermission(PERMISSIONS.USER_MANAGE)
+  @Post('by-email')
+  @ApiOperation({
+    summary:
+      'Assign a member to a project by email, creating an invite if needed',
+  })
+  addByEmail(
+    @Param('projectId') projectId: string,
+    @Body() dto: AddProjectMemberByEmailDto,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.projectMembersService.addByEmail(
       projectId,
       scope,
       dto,

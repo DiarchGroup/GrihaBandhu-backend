@@ -1,9 +1,13 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment,
-  @typescript-eslint/no-unsafe-member-access,
-  @typescript-eslint/no-unsafe-argument */
+  @typescript-eslint/no-unsafe-member-access */
 
-import { ROLES } from '../../common/constants/permissions';
 import { BadRequestException } from '@nestjs/common';
+import { ROLES } from '../../common/constants/permissions';
+import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { UsersService } from '../users/users.service';
 import { ProjectsService } from './projects.service';
 
 // expect.objectContaining() is typed `any` in @types/jest — this keeps its
@@ -16,7 +20,7 @@ function partial<T extends object>(sample: Partial<T>): T {
 function buildServiceForCreateDemoProject(
   userOverride: Partial<{ name: string | null; email: string }> = {},
 ) {
-  const tx = {
+  const tx: any = {
     projects: {
       create: jest.fn((args: { data: Record<string, unknown> }) => ({
         ...args.data,
@@ -27,7 +31,7 @@ function buildServiceForCreateDemoProject(
     users: { update: jest.fn(() => undefined) },
   };
   const prisma = {
-    $transaction: jest.fn((fn: (tx: typeof tx) => unknown) => fn(tx)),
+    $transaction: jest.fn((fn: (tx: any) => unknown) => fn(tx)),
   };
   const auditLogService = { record: jest.fn(() => undefined) };
   const usersService = {
@@ -133,6 +137,74 @@ describe('ProjectsService.findMineForUser', () => {
   });
 });
 
+describe('ProjectsService.findManageableForUser', () => {
+  it('returns all org projects for org admins and only user-manage projects for project-scoped members', async () => {
+    const findMany = jest.fn(() => [{ id: 'project_1' }, { id: 'project_2' }]);
+    const prisma = { projects: { findMany } };
+    const service = new ProjectsService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const result = await service.findManageableForUser({
+      id: 'user_1',
+      email: 'manager@example.com',
+      roles: [],
+      orgRoles: [],
+      orgPermissions: ['project:create'],
+      organizationId: 'org_1',
+      isPlatformAdmin: false,
+    });
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: { organization_id: 'org_1' },
+    });
+    expect(result).toEqual([{ id: 'project_1' }, { id: 'project_2' }]);
+
+    const projectScopedFindMany = jest.fn(() => [{ id: 'project_3' }]);
+    const projectScopedPrisma = {
+      projects: { findMany: projectScopedFindMany },
+    };
+    const scopedService = new ProjectsService(
+      projectScopedPrisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const scopedResult = await scopedService.findManageableForUser({
+      id: 'user_2',
+      email: 'pm@example.com',
+      roles: [],
+      orgRoles: [],
+      orgPermissions: [],
+      organizationId: 'org_1',
+      isPlatformAdmin: false,
+    });
+
+    expect(projectScopedFindMany).toHaveBeenCalledWith({
+      where: {
+        user_project_roles: {
+          some: {
+            user_id: 'user_2',
+            revoked_at: null,
+            roles: {
+              role_permissions: {
+                some: { permission_id: 'user:manage' },
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(scopedResult).toEqual([{ id: 'project_3' }]);
+  });
+});
+
 const BASE_PROJECT = {
   id: 'project_1',
   organization_id: 'org_1',
@@ -165,7 +237,7 @@ describe('ProjectsService update() schedule + budget guards', () => {
         .fn()
         .mockResolvedValue({ ...BASE_PROJECT, ...before }),
     } as unknown as ProjectAccessResolver;
-    const update = jest.fn((args: Prisma.projectsUpdateArgs) =>
+    const update = jest.fn((args: any) =>
       Promise.resolve({ ...BASE_PROJECT, ...before, ...args.data }),
     );
     const prisma = { projects: { update } } as unknown as PrismaService;
@@ -265,7 +337,7 @@ describe('ProjectsService create() schedule + budget guards', () => {
   const usersService = {} as unknown as UsersService;
 
   function serviceWith() {
-    const create = jest.fn((args: Prisma.projectsCreateArgs) =>
+    const create = jest.fn((args: any) =>
       Promise.resolve({ ...BASE_PROJECT, ...args.data }),
     );
     const prisma = {
