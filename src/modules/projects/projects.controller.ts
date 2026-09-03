@@ -54,6 +54,14 @@ export class ProjectsController {
     return this.projectsService.findAllForOrganization(organizationId);
   }
 
+  @Get('manageable')
+  @ApiOperation({
+    summary: 'List the projects the caller is authorized to manage members for',
+  })
+  findManageable(@CurrentUser() currentUser?: AuthenticatedUser) {
+    return this.projectsService.findManageableForUser(currentUser!);
+  }
+
   @Get('mine')
   @ApiOperation({
     summary:

@@ -11,6 +11,8 @@ import { OrganizationMembershipService } from '../../infrastructure/authorizatio
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { UsersService } from '../users/users.service';
+import { AddProjectMemberByEmailDto } from './dto/add-project-member-by-email.dto';
 import { AddProjectMemberDto } from './dto/add-project-member.dto';
 import { UpdateProjectMemberDto } from './dto/update-project-member.dto';
 
@@ -21,6 +23,7 @@ export class ProjectMembersService {
     private readonly auditLogService: AuditLogService,
     private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly organizationMembership: OrganizationMembershipService,
+    private readonly usersService: UsersService,
   ) {}
 
   async list(projectId: string, scope: ProjectAccessScope) {
@@ -84,6 +87,72 @@ export class ProjectMembersService {
     });
 
     return created;
+  }
+
+  async addByEmail(
+    projectId: string,
+    scope: ProjectAccessScope,
+    dto: AddProjectMemberByEmailDto,
+    actorUserId?: string,
+  ): Promise<user_project_roles | void> {
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
+    this.assertAssignableRole(dto.roleId);
+
+    const userId = await this.organizationMembership.findActiveMemberIdByEmail(
+      dto.email,
+      project.organization_id,
+    );
+
+    if (userId) {
+      await this.usersService.ensureShadowRow({ id: userId, email: dto.email });
+      return this.add(
+        projectId,
+        scope,
+        { userId, roleId: dto.roleId },
+        actorUserId,
+      );
+    }
+
+    await this.organizationMembership.ensureInvited(
+      dto.email,
+      project.organization_id,
+      actorUserId,
+    );
+
+    const existing = await this.prisma.project_invitations.findFirst({
+      where: {
+        email: dto.email,
+        organization_id: project.organization_id,
+        project_id: projectId,
+        resolved_at: null,
+      },
+    });
+
+    if (!existing) {
+      await this.prisma.project_invitations.create({
+        data: {
+          id: `pinv_${randomUUID()}`,
+          email: dto.email,
+          organization_id: project.organization_id,
+          project_id: projectId,
+          role_id: dto.roleId,
+          invited_by: actorUserId!,
+        },
+      });
+    }
+
+    await this.auditLogService.record({
+      actorUserId,
+      organizationId: project.organization_id,
+      projectId,
+      action: 'project.member.invitation.send',
+      resourceType: 'project_invitations',
+      resourceId: dto.email,
+      afterJson: { email: dto.email, roleId: dto.roleId },
+    });
   }
 
   async update(

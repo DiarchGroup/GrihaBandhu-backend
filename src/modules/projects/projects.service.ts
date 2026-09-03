@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { ROLES } from '../../common/constants/permissions';
+import { PERMISSIONS, ROLES } from '../../common/constants/permissions';
+import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { projects } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
@@ -383,6 +384,41 @@ export class ProjectsService {
     return this.prisma.projects.findMany({
       where: {
         user_project_roles: { some: { user_id: userId, revoked_at: null } },
+      },
+    });
+  }
+
+  // Returns projects the caller can actually manage members for: org admins
+  // via PROJECT_CREATE, and project-scoped members who hold the USER_MANAGE
+  // permission on an active assignment. This is intentionally narrower than
+  // GET /projects, which is org-scoped and organization-admin oriented.
+  async findManageableForUser(user: AuthenticatedUser): Promise<projects[]> {
+    if (user.isPlatformAdmin) {
+      return this.prisma.projects.findMany();
+    }
+
+    if (
+      user.organizationId &&
+      user.orgPermissions.includes(PERMISSIONS.PROJECT_CREATE)
+    ) {
+      return this.prisma.projects.findMany({
+        where: { organization_id: user.organizationId },
+      });
+    }
+
+    return this.prisma.projects.findMany({
+      where: {
+        user_project_roles: {
+          some: {
+            user_id: user.id,
+            revoked_at: null,
+            roles: {
+              role_permissions: {
+                some: { permission_id: PERMISSIONS.USER_MANAGE },
+              },
+            },
+          },
+        },
       },
     });
   }
