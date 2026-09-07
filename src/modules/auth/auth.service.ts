@@ -130,6 +130,9 @@ export class AuthService {
       id: user.id,
       email: user.email,
       name: user.name,
+      // Expose the user's landing-page preference to the frontend so it can
+      // decide whether to show the welcome/landing page after login.
+      skipLandingPage: Boolean(user.skip_landing_page),
       organizationId: currentUser.organizationId,
       orgRoles: currentUser.orgRoles,
       isPlatformAdmin: currentUser.isPlatformAdmin,

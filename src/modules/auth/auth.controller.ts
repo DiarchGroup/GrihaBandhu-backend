@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  Patch,
   Post,
   Query,
   Req,
@@ -16,13 +17,18 @@ import type { AuthenticatedUser } from '../../common/interfaces/authenticated-us
 import { extractSessionCookie } from '../../common/utils/extract-session-cookie';
 import { Public } from './decorators/public.decorator';
 import { AuthService } from './auth.service';
+import { UsersService } from '../users/users.service';
+import { UpdatePreferencesDto } from './dto/update-preferences.dto';
 import { LogoutDto } from './dto/logout.dto';
 import { RegisterDto } from './dto/register.dto';
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly usersService: UsersService,
+  ) {}
 
   @Public()
   @Get('login')
@@ -45,6 +51,20 @@ export class AuthController {
   @ApiOperation({ summary: "Get the current authenticated user's profile" })
   me(@CurrentUser() currentUser?: AuthenticatedUser) {
     return this.authService.getCurrentUser(currentUser!);
+  }
+
+  @Patch('me/preferences')
+  @ApiOperation({ summary: "Update the current user's preferences" })
+  async updatePreferences(
+    @Body() dto: UpdatePreferencesDto,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const updated = await this.usersService.updatePreferences(
+      currentUser!.id,
+      { skipLandingPage: dto.skipLandingPage },
+      currentUser!.id,
+    );
+    return { skipLandingPage: Boolean(updated.skip_landing_page) };
   }
 
   // Public and idempotent: a caller with no session or an already-expired

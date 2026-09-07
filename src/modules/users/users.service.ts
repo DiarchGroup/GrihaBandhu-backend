@@ -76,6 +76,35 @@ export class UsersService {
     return updated;
   }
 
+  /**
+   * Update a user's lightweight preferences. Scoped to the user's own
+   * record when called from controllers using the current user's id.
+   */
+  async updatePreferences(
+    id: string,
+    data: { skipLandingPage?: boolean },
+    actorUserId?: string,
+  ): Promise<users> {
+    const before = await this.findOne(id);
+    const updated = await this.prisma.users.update({
+      where: { id },
+      data: {
+        ...(data.skipLandingPage === undefined
+          ? {}
+          : { skip_landing_page: data.skipLandingPage }),
+      },
+    });
+    await this.auditLogService.record({
+      actorUserId,
+      action: 'user.update.preferences',
+      resourceType: 'users',
+      resourceId: id,
+      beforeJson: before,
+      afterJson: updated,
+    });
+    return updated;
+  }
+
   async remove(id: string, actorUserId?: string): Promise<users> {
     const before = await this.findOne(id);
     const removed = await this.prisma.users.delete({ where: { id } });
