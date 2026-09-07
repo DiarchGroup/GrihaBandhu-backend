@@ -664,6 +664,10 @@ model users {
   phone      String?
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
+  // Whether the user has chosen to skip the landing/welcome page.
+  // Default false so existing users keep seeing the landing page until
+  // they explicitly opt out.
+  skip_landing_page Boolean  @default(false)
 
   user_org_roles       user_org_roles[]
   user_project_roles   user_project_roles[]
