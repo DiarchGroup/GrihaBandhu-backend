@@ -139,6 +139,7 @@ export class ProjectsService {
           last_updated_at: new Date().toISOString(),
           alert_text: dto.alertText ?? '',
           status: dto.status ?? 'In Progress',
+          project_type: 'REGULAR',
           site_state: dto.siteState,
         },
       });
@@ -257,6 +258,7 @@ export class ProjectsService {
           total_budget_inr: 0,
           last_updated_at: new Date().toISOString(),
           alert_text: '',
+          project_type: 'DEMO',
         },
       });
 
@@ -481,6 +483,50 @@ export class ProjectsService {
       beforeJson: before,
       afterJson: updated,
     });
+    return updated;
+  }
+
+  async convertDemoToRegular(
+    projectId: string,
+    organizationId: string,
+    actorUserId?: string,
+  ): Promise<projects> {
+    const project = await this.prisma.projects.findUnique({
+      where: { id: projectId },
+    });
+
+    if (!project) {
+      throw new BadRequestException('Project not found');
+    }
+
+    if (project.organization_id !== organizationId) {
+      throw new BadRequestException(
+        'Project does not belong to the caller organization',
+      );
+    }
+
+    if (project.project_type !== 'DEMO') {
+      throw new BadRequestException(
+        'Only DEMO projects can be converted to REGULAR',
+      );
+    }
+
+    const updated = await this.prisma.projects.update({
+      where: { id: projectId },
+      data: { project_type: 'REGULAR' },
+    });
+
+    await this.auditLogService.record({
+      actorUserId,
+      organizationId,
+      projectId,
+      action: 'project.convert.demo_to_regular',
+      resourceType: 'projects',
+      resourceId: projectId,
+      beforeJson: project,
+      afterJson: updated,
+    });
+
     return updated;
   }
 

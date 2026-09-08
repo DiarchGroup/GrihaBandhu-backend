@@ -416,6 +416,10 @@ model projects {
   // PROJECT_STATUSES for the fixed set of legal values. Not derived from
   // progress/budget/schedule.
   status             String               @default("In Progress")
+  // Separate from project lifecycle status: project classification is server-
+  // controlled and indicates whether the project is a normal org-owned project
+  // or a demo/onboarding project created via OTP.
+  project_type       ProjectType          @default(REGULAR)
   // Optional project schedule. Set together (both or neither) — when both
   // are present, days_on_site/days_remaining/total duration are derived from
   // them rather than taken from the manually-entered columns above.
@@ -535,6 +539,11 @@ enum OverrideResourceType {
   DOCUMENT
   PAYMENT
   CAMERA
+}
+
+enum ProjectType {
+  DEMO
+  REGULAR
 }
 
 model roles {
