@@ -1,33 +1,40 @@
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { UsersService } from '../users/users.service';
+import { UpdatePreferencesDto } from './dto/update-preferences.dto';
 
 describe('AuthController', () => {
   let controller: AuthController;
-  const mockAuthService: Partial<AuthService> = {
+  const mockAuthService = {
     getCurrentUser: jest.fn(),
-  };
-  const mockUsersService: Partial<UsersService> = {
+  } as jest.Mocked<Pick<AuthService, 'getCurrentUser'>>;
+  const mockUsersService = {
     updatePreferences: jest.fn(),
-  };
+  } as jest.Mocked<Pick<UsersService, 'updatePreferences'>>;
 
   beforeEach(() => {
     controller = new AuthController(
-      mockAuthService as AuthService,
-      mockUsersService as UsersService,
+      mockAuthService as unknown as AuthService,
+      mockUsersService as unknown as UsersService,
     );
   });
 
   it('me() returns skipLandingPage value from AuthService', async () => {
-    const currentUser = { id: 'user_1' } as any;
-    (mockAuthService.getCurrentUser as jest.Mock).mockResolvedValueOnce({
+    const currentUser: AuthenticatedUser = {
       id: 'user_1',
       email: 'u@example.com',
-      name: 'User',
-      organizationId: null,
+      roles: [],
       orgRoles: [],
+      orgPermissions: [],
       isPlatformAdmin: false,
+      organizationId: undefined,
+    };
+    mockAuthService.getCurrentUser.mockResolvedValueOnce({
+      ...currentUser,
       skipLandingPage: true,
+    } as Awaited<ReturnType<AuthService['getCurrentUser']>> & {
+      skipLandingPage: boolean;
     });
 
     const res = await controller.me(currentUser);
@@ -36,16 +43,23 @@ describe('AuthController', () => {
   });
 
   it('updatePreferences() updates and returns skipLandingPage', async () => {
-    const currentUser = { id: 'user_2' } as any;
-    (mockUsersService.updatePreferences as jest.Mock).mockResolvedValueOnce({
+    const currentUser: AuthenticatedUser = {
+      id: 'user_2',
+      email: 'u@example.com',
+      roles: [],
+      orgRoles: [],
+      orgPermissions: [],
+      isPlatformAdmin: false,
+      organizationId: undefined,
+    };
+    const updatedUser = {
       id: 'user_2',
       skip_landing_page: true,
-    } as any);
+    } as Awaited<ReturnType<UsersService['updatePreferences']>>;
+    mockUsersService.updatePreferences.mockResolvedValueOnce(updatedUser);
 
-    const res = await controller.updatePreferences(
-      { skipLandingPage: true } as any,
-      currentUser,
-    );
+    const dto: UpdatePreferencesDto = { skipLandingPage: true };
+    const res = await controller.updatePreferences(dto, currentUser);
 
     expect(res).toEqual({ skipLandingPage: true });
     expect(mockUsersService.updatePreferences).toHaveBeenCalledWith(

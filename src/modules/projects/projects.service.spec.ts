@@ -77,6 +77,7 @@ describe('ProjectsService.createDemoProject', () => {
         amount_paid_inr: 0,
         total_budget_inr: 0,
         alert_text: '',
+        project_type: 'DEMO',
       }),
     });
     expect(tx.user_project_roles.create).toHaveBeenCalledWith({
@@ -389,6 +390,7 @@ describe('ProjectsService create() schedule + budget guards', () => {
     );
 
     const [[args]] = create.mock.calls;
+    expect(args.data.project_type).toBe('REGULAR');
     expect(args.data.start_date).toEqual(new Date('2026-01-01'));
     expect(args.data.end_date).toEqual(new Date('2026-01-31'));
     expect(args.data.days_on_site + args.data.days_remaining).toBe(30);

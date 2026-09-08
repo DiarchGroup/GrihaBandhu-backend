@@ -4,7 +4,7 @@ import { UpdatePreferencesDto } from './dto/update-preferences.dto';
 describe('UpdatePreferencesDto', () => {
   it('accepts a valid boolean', async () => {
     const dto = new UpdatePreferencesDto();
-    dto.skipLandingPage = true as any;
+    dto.skipLandingPage = true;
     const errors = await validate(dto);
     expect(errors.length).toBe(0);
   });
@@ -16,7 +16,7 @@ describe('UpdatePreferencesDto', () => {
     expect(errors.length).toBeGreaterThan(0);
 
     // wrong type
-    dto.skipLandingPage = 'yes' as any;
+    dto.skipLandingPage = 'yes' as unknown as boolean;
     errors = await validate(dto);
     expect(errors.length).toBeGreaterThan(0);
   });

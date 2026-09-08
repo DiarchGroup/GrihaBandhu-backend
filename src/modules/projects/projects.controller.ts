@@ -97,6 +97,21 @@ export class ProjectsController {
     );
   }
 
+  @RequireOrgPermission(PERMISSIONS.PROJECT_CREATE)
+  @Post(':projectId/convert-to-regular')
+  @ApiOperation({ summary: 'Convert a DEMO project to a REGULAR project' })
+  convertToRegular(
+    @Param('projectId') projectId: string,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const organizationId = requireOrganizationId(currentUser);
+    return this.projectsService.convertDemoToRegular(
+      projectId,
+      organizationId,
+      currentUser?.id,
+    );
+  }
+
   @RequireProjectPermission(PERMISSIONS.PROJECT_EDIT)
   @Patch(':projectId')
   @ApiOperation({ summary: 'Update a project' })
