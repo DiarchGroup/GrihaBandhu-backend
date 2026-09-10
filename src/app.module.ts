@@ -34,6 +34,7 @@ import { ProjectMembersModule } from './modules/project-members/project-members.
 import { ProjectsModule } from './modules/projects/projects.module';
 import { RolesModule } from './modules/roles/roles.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
+import { UserActionModule } from './modules/user-action/user-action.module';
 import { UsersModule } from './modules/users/users.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 
@@ -54,6 +55,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     OtpModule,
     HealthModule,
     AuthModule,
+    UserActionModule,
     UsersModule,
     OrganizationsModule,
     WebhooksModule,

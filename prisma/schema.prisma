@@ -447,6 +447,8 @@ model projects {
   user_project_roles user_project_roles[]
   project_invitations project_invitations[]
   audit_logs         audit_logs[]
+  user_sessions      user_sessions[]
+  user_activity_events user_activity_events[]
 
   @@index([organization_id])
 }
@@ -461,6 +463,8 @@ model organizations {
   updated_at DateTime     @updatedAt
   projects   projects[]
   audit_logs audit_logs[]
+  user_sessions user_sessions[]
+  user_activity_events user_activity_events[]
   materials  materials[]
   suppliers  suppliers[]
 }
@@ -683,7 +687,67 @@ model users {
   permission_overrides permission_overrides[]
   platform_admins      platform_admins?
   audit_logs           audit_logs[]
+  user_sessions        user_sessions[]
+  user_activity_events user_activity_events[]
   otp_verifications    otp_verifications[]
+}
+
+model user_sessions {
+  id                  String    @id
+  user_id             String
+  organization_id      String?
+  project_id           String?
+  is_active            Boolean   @default(true)
+  session_started_at   DateTime  @default(now())
+  last_activity_at     DateTime  @default(now())
+  session_ended_at     DateTime?
+  ended_reason         String?
+  last_page            String?
+  last_module          String?
+  last_event_type      String?
+  last_event_name      String?
+  user_agent           String?
+  ip_address           String?
+  created_at           DateTime  @default(now())
+
+  users               users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  organizations       organizations?      @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  projects            projects?           @relation(fields: [project_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  user_activity_events user_activity_events[]
+
+  @@index([user_id, is_active, last_activity_at])
+  @@index([user_id, last_activity_at])
+  @@index([user_id, session_started_at])
+  @@index([organization_id, last_activity_at])
+  @@index([project_id, last_activity_at])
+}
+
+model user_activity_events {
+  id              String    @id
+  session_id      String
+  user_id         String
+  organization_id String?
+  project_id      String?
+  event_type      String
+  event_category  String
+  page_path       String?
+  module_name     String?
+  feature_name    String?
+  action_name     String?
+  resource_type   String?
+  resource_id     String?
+  metadata        Json?
+  created_at      DateTime  @default(now())
+
+  user_sessions   user_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  users           users        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  organizations   organizations? @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  projects        projects?    @relation(fields: [project_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([user_id, created_at])
+  @@index([session_id, created_at])
+  @@index([event_type, created_at])
+  @@index([module_name, created_at])
 }
 
 // Bridges a phone-verification request to whichever OtpProvider handled it

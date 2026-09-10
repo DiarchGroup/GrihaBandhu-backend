@@ -32,6 +32,7 @@ describe('AuthController', () => {
     };
     mockAuthService.getCurrentUser.mockResolvedValueOnce({
       ...currentUser,
+      name: 'Test User',
       skipLandingPage: true,
     } as Awaited<ReturnType<AuthService['getCurrentUser']>> & {
       skipLandingPage: boolean;
