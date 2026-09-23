@@ -22,6 +22,11 @@ export class CreateContactMessageDto {
   @IsString()
   city?: string;
 
+  @ApiPropertyOptional({ example: '30 x 40 ft' })
+  @IsOptional()
+  @IsString()
+  plotSize?: string;
+
   @ApiProperty({ example: 'general-inquiry' })
   @IsString()
   @MinLength(1)
