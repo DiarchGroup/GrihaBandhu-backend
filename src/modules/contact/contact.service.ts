@@ -16,6 +16,7 @@ export class ContactService {
         phone: dto.phone,
         email: dto.email,
         city: dto.city,
+        plot_size: dto.plotSize,
         help_type: dto.helpType,
         message: dto.message,
         created_at: new Date().toISOString(),

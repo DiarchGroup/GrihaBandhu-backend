@@ -163,6 +163,7 @@ model contact_messages {
   phone      String
   email      String?
   city       String?
+  plot_size  String?
   help_type  String
   message    String?
   created_at String
