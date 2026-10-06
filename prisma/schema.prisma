@@ -450,7 +450,6 @@ model projects {
   audit_logs         audit_logs[]
   user_sessions      user_sessions[]
   user_activity_events user_activity_events[]
-  building_progress_updates building_progress_updates[]
 
   @@index([organization_id])
 }
@@ -773,20 +772,4 @@ model otp_verifications {
   users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([user_id, phone, purpose])
-}
-
-model building_progress_updates {
-  id          String   @id
-  project_id  String
-  title       String
-  description String?
-  status      String
-  progress    Int      @default(0)
-  sort_order  Int
-  created_at  DateTime @default(now())
-  updated_at  DateTime @updatedAt
-
-  projects projects @relation(fields: [project_id],references: [id],onDelete: Cascade)
-
-  @@index([project_id, sort_order])
 }
