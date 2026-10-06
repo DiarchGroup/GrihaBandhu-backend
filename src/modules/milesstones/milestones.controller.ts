@@ -1,4 +1,3 @@
-
 import {
   Body,
   Controller,
@@ -24,17 +23,13 @@ import { MilestonesService } from './milestones.service';
 @ApiTags('milestones')
 @Controller('milestones')
 export class MilestonesController {
-  constructor(
-    private readonly milestonesService: MilestonesService,
-  ) {}
+  constructor(private readonly milestonesService: MilestonesService) {}
 
   @Get()
   @ApiOperation({
     summary: "List the caller's organization's milestones",
   })
-  findAll(
-    @CurrentUser() currentUser?: AuthenticatedUser,
-  ) {
+  findAll(@CurrentUser() currentUser?: AuthenticatedUser) {
     const organizationId = requireOrganizationId(currentUser);
 
     return this.milestonesService.findAll(organizationId);
@@ -51,11 +46,7 @@ export class MilestonesController {
   ) {
     const organizationId = requireOrganizationId(currentUser);
 
-    return this.milestonesService.create(
-      dto,
-      organizationId,
-      currentUser?.id,
-    );
+    return this.milestonesService.create(dto, organizationId, currentUser?.id);
   }
 
   @Get('project/:projectId')
@@ -68,10 +59,7 @@ export class MilestonesController {
   ) {
     const organizationId = requireOrganizationId(currentUser);
 
-    return this.milestonesService.findByProject(
-      projectId,
-      organizationId,
-    );
+    return this.milestonesService.findByProject(projectId, organizationId);
   }
 
   @Get(':milestoneId')
@@ -84,10 +72,7 @@ export class MilestonesController {
   ) {
     const organizationId = requireOrganizationId(currentUser);
 
-    return this.milestonesService.findOne(
-      milestoneId,
-      organizationId,
-    );
+    return this.milestonesService.findOne(milestoneId, organizationId);
   }
 
   @RequireOrgPermission(PERMISSIONS.PROJECT_EDIT)

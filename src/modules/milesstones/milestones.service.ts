@@ -1,9 +1,5 @@
-
 import { randomUUID } from 'node:crypto';
-import {
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 
 import { milestones } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
@@ -20,9 +16,7 @@ export class MilestonesService {
   ) {}
 
   // GET ALL MILESTONES
-  findAll(
-    organizationId: string,
-  ): Promise<milestones[]> {
+  findAll(organizationId: string): Promise<milestones[]> {
     return this.prisma.milestones.findMany({
       where: {
         projects: {
@@ -41,10 +35,7 @@ export class MilestonesService {
     organizationId: string,
   ): Promise<milestones[]> {
     // First check whether project belongs to this organization
-    await this.getProjectOrThrow(
-      projectId,
-      organizationId,
-    );
+    await this.getProjectOrThrow(projectId, organizationId);
 
     return this.prisma.milestones.findMany({
       where: {
@@ -60,14 +51,8 @@ export class MilestonesService {
   }
 
   // GET ONE MILESTONE
-  async findOne(
-    id: string,
-    organizationId: string,
-  ): Promise<milestones> {
-    return this.getOwnedOrThrow(
-      id,
-      organizationId,
-    );
+  async findOne(id: string, organizationId: string): Promise<milestones> {
+    return this.getOwnedOrThrow(id, organizationId);
   }
 
   // CREATE MILESTONE
@@ -77,22 +62,18 @@ export class MilestonesService {
     actorUserId?: string,
   ): Promise<milestones> {
     // Check whether project belongs to this organization
-    await this.getProjectOrThrow(
-      dto.project_id,
-      organizationId,
-    );
+    await this.getProjectOrThrow(dto.project_id, organizationId);
 
-    const created =
-      await this.prisma.milestones.create({
-        data: {
-          id: `milestone_${randomUUID()}`,
-          project_id: dto.project_id,
-          title: dto.title,
-          date_label: dto.date_label,
-          status: dto.status,
-          sort_order: dto.sort_order,
-        },
-      });
+    const created = await this.prisma.milestones.create({
+      data: {
+        id: `milestone_${randomUUID()}`,
+        project_id: dto.project_id,
+        title: dto.title,
+        date_label: dto.date_label,
+        status: dto.status,
+        sort_order: dto.sort_order,
+      },
+    });
 
     // Create audit log
     await this.auditLogService.record({
@@ -115,50 +96,43 @@ export class MilestonesService {
     actorUserId?: string,
   ): Promise<milestones> {
     // Get existing milestone and check ownership
-    const before = await this.getOwnedOrThrow(
-      id,
-      organizationId,
-    );
+    const before = await this.getOwnedOrThrow(id, organizationId);
 
     // If project_id is being changed,
     // check that new project belongs to same organization.
     if (dto.project_id !== undefined) {
-      await this.getProjectOrThrow(
-        dto.project_id,
-        organizationId,
-      );
+      await this.getProjectOrThrow(dto.project_id, organizationId);
     }
 
-    const updated =
-      await this.prisma.milestones.update({
-        where: {
-          id,
-        },
+    const updated = await this.prisma.milestones.update({
+      where: {
+        id,
+      },
 
-        // Partial update:
-        // only fields supplied in PATCH request are updated.
-        data: {
-          ...(dto.project_id !== undefined && {
-            project_id: dto.project_id,
-          }),
+      // Partial update:
+      // only fields supplied in PATCH request are updated.
+      data: {
+        ...(dto.project_id !== undefined && {
+          project_id: dto.project_id,
+        }),
 
-          ...(dto.title !== undefined && {
-            title: dto.title,
-          }),
+        ...(dto.title !== undefined && {
+          title: dto.title,
+        }),
 
-          ...(dto.date_label !== undefined && {
-            date_label: dto.date_label,
-          }),
+        ...(dto.date_label !== undefined && {
+          date_label: dto.date_label,
+        }),
 
-          ...(dto.status !== undefined && {
-            status: dto.status,
-          }),
+        ...(dto.status !== undefined && {
+          status: dto.status,
+        }),
 
-          ...(dto.sort_order !== undefined && {
-            sort_order: dto.sort_order,
-          }),
-        },
-      });
+        ...(dto.sort_order !== undefined && {
+          sort_order: dto.sort_order,
+        }),
+      },
+    });
 
     // Create audit log
     await this.auditLogService.record({
@@ -181,17 +155,13 @@ export class MilestonesService {
     actorUserId?: string,
   ): Promise<milestones> {
     // Check ownership before deleting
-    const before = await this.getOwnedOrThrow(
-      id,
-      organizationId,
-    );
+    const before = await this.getOwnedOrThrow(id, organizationId);
 
-    const removed =
-      await this.prisma.milestones.delete({
-        where: {
-          id,
-        },
-      });
+    const removed = await this.prisma.milestones.delete({
+      where: {
+        id,
+      },
+    });
 
     // Create audit log
     await this.auditLogService.record({
@@ -207,10 +177,7 @@ export class MilestonesService {
   }
 
   // CHECK PROJECT OWNERSHIP
-  private async getProjectOrThrow(
-    projectId: string,
-    organizationId: string,
-  ) {
+  private async getProjectOrThrow(projectId: string, organizationId: string) {
     const project = await this.prisma.projects.findFirst({
       where: {
         id: projectId,
@@ -219,9 +186,7 @@ export class MilestonesService {
     });
 
     if (!project) {
-      throw new NotFoundException(
-        `Project ${projectId} not found`,
-      );
+      throw new NotFoundException(`Project ${projectId} not found`);
     }
 
     return project;
@@ -232,23 +197,19 @@ export class MilestonesService {
     id: string,
     organizationId: string,
   ): Promise<milestones> {
-    const milestone =
-      await this.prisma.milestones.findFirst({
-        where: {
-          id,
-          projects: {
-            organization_id: organizationId,
-          },
+    const milestone = await this.prisma.milestones.findFirst({
+      where: {
+        id,
+        projects: {
+          organization_id: organizationId,
         },
-      });
+      },
+    });
 
     if (!milestone) {
-      throw new NotFoundException(
-        `Milestone ${id} not found`,
-      );
+      throw new NotFoundException(`Milestone ${id} not found`);
     }
 
     return milestone;
   }
 }
-
