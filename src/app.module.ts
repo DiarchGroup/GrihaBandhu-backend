@@ -37,7 +37,7 @@ import { SuppliersModule } from './modules/suppliers/suppliers.module';
 import { UserActionModule } from './modules/user-action/user-action.module';
 import { UsersModule } from './modules/users/users.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
-
+import { MilestonesModule } from './modules/milesstones/milestones.module';
 @Module({
   imports: [
     ConfigModule,
@@ -75,6 +75,7 @@ import { WebhooksModule } from './modules/webhooks/webhooks.module';
     LiveMonitorModule,
     DashboardModule,
     AiPlannerModule,
+    MilestonesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
