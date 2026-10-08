@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -21,35 +22,35 @@ import { UpdateMilestonesDto } from './dto/update-milestones.dto';
 import { MilestonesService } from './milestones.service';
 
 @ApiTags('milestones')
-@Controller('milestones')
+@Controller('projects/:projectId/milestones')
 export class MilestonesController {
-  constructor(private readonly milestonesService: MilestonesService) {}
+  constructor(
+    private readonly milestonesService: MilestonesService,
+  ) {}
 
-  @Get()
-  @ApiOperation({
-    summary: "List the caller's organization's milestones",
-  })
-  findAll(@CurrentUser() currentUser?: AuthenticatedUser) {
-    const organizationId = requireOrganizationId(currentUser);
-
-    return this.milestonesService.findAll(organizationId);
-  }
-
-  @RequireOrgPermission(PERMISSIONS.PROJECT_EDIT)
+  // CREATE MILESTONE
   @Post()
+  @RequireOrgPermission(PERMISSIONS.PROJECT_EDIT)
   @ApiOperation({
     summary: 'Create a milestone (Organization Admin)',
   })
   create(
+    @Param('projectId') projectId: string,
     @Body() dto: CreateMilestonesDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
     const organizationId = requireOrganizationId(currentUser);
 
-    return this.milestonesService.create(dto, organizationId, currentUser?.id);
+    return this.milestonesService.create(
+      projectId,
+      dto,
+      organizationId,
+      currentUser?.id,
+    );
   }
 
-  @Get('project/:projectId')
+  // GET ALL MILESTONES FOR A PROJECT
+  @Get()
   @ApiOperation({
     summary: 'List milestones for a project',
   })
@@ -59,28 +60,39 @@ export class MilestonesController {
   ) {
     const organizationId = requireOrganizationId(currentUser);
 
-    return this.milestonesService.findByProject(projectId, organizationId);
+    return this.milestonesService.findByProject(
+      projectId,
+      organizationId,
+    );
   }
 
+  // GET ONE MILESTONE BY ID
   @Get(':milestoneId')
   @ApiOperation({
-    summary: 'Get a milestone by id',
+    summary: 'Get a milestone by ID',
   })
   findOne(
+    @Param('projectId') projectId: string,
     @Param('milestoneId') milestoneId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
     const organizationId = requireOrganizationId(currentUser);
 
-    return this.milestonesService.findOne(milestoneId, organizationId);
+    return this.milestonesService.findOne(
+      projectId,
+      milestoneId,
+      organizationId,
+    );
   }
 
-  @RequireOrgPermission(PERMISSIONS.PROJECT_EDIT)
+  // UPDATE MILESTONE
   @Patch(':milestoneId')
+  @RequireOrgPermission(PERMISSIONS.PROJECT_EDIT)
   @ApiOperation({
     summary: 'Update a milestone (Organization Admin)',
   })
   update(
+    @Param('projectId') projectId: string,
     @Param('milestoneId') milestoneId: string,
     @Body() dto: UpdateMilestonesDto,
     @CurrentUser() currentUser?: AuthenticatedUser,
@@ -88,6 +100,7 @@ export class MilestonesController {
     const organizationId = requireOrganizationId(currentUser);
 
     return this.milestonesService.update(
+      projectId,
       milestoneId,
       organizationId,
       dto,
@@ -95,18 +108,21 @@ export class MilestonesController {
     );
   }
 
-  @RequireOrgPermission(PERMISSIONS.PROJECT_EDIT)
+  // DELETE MILESTONE
   @Delete(':milestoneId')
+  @RequireOrgPermission(PERMISSIONS.PROJECT_EDIT)
   @ApiOperation({
     summary: 'Delete a milestone (Organization Admin)',
   })
   remove(
+    @Param('projectId') projectId: string,
     @Param('milestoneId') milestoneId: string,
     @CurrentUser() currentUser?: AuthenticatedUser,
   ) {
     const organizationId = requireOrganizationId(currentUser);
 
     return this.milestonesService.remove(
+      projectId,
       milestoneId,
       organizationId,
       currentUser?.id,
