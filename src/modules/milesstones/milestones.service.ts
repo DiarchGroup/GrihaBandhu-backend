@@ -1,10 +1,6 @@
-
 import { randomUUID } from 'node:crypto';
 
-import {
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 
 import { milestones } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
@@ -48,11 +44,7 @@ export class MilestonesService {
   ): Promise<milestones> {
     await this.getProjectOrThrow(projectId, organizationId);
 
-    return this.getOwnedOrThrow(
-      projectId,
-      milestoneId,
-      organizationId,
-    );
+    return this.getOwnedOrThrow(projectId, milestoneId, organizationId);
   }
 
   // CREATE MILESTONE
@@ -170,10 +162,7 @@ export class MilestonesService {
   }
 
   // CHECK PROJECT EXISTS AND BELONGS TO ORGANIZATION
-  private async getProjectOrThrow(
-    projectId: string,
-    organizationId: string,
-  ) {
+  private async getProjectOrThrow(projectId: string, organizationId: string) {
     const project = await this.prisma.projects.findFirst({
       where: {
         id: projectId,
@@ -182,9 +171,7 @@ export class MilestonesService {
     });
 
     if (!project) {
-      throw new NotFoundException(
-        `Project ${projectId} not found`,
-      );
+      throw new NotFoundException(`Project ${projectId} not found`);
     }
 
     return project;
@@ -207,9 +194,7 @@ export class MilestonesService {
     });
 
     if (!milestone) {
-      throw new NotFoundException(
-        `Milestone ${milestoneId} not found`,
-      );
+      throw new NotFoundException(`Milestone ${milestoneId} not found`);
     }
 
     return milestone;

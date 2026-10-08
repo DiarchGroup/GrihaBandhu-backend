@@ -1,9 +1,7 @@
-
 import { ApiProperty } from '@nestjs/swagger';
 import { IsInt, IsString, Min } from 'class-validator';
 
 export class CreateMilestonesDto {
-
   @ApiProperty({
     example: 'Foundation Work',
   })

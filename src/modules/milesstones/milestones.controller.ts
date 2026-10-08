@@ -1,4 +1,3 @@
-
 import {
   Body,
   Controller,
@@ -24,9 +23,7 @@ import { MilestonesService } from './milestones.service';
 @ApiTags('milestones')
 @Controller('projects/:projectId/milestones')
 export class MilestonesController {
-  constructor(
-    private readonly milestonesService: MilestonesService,
-  ) {}
+  constructor(private readonly milestonesService: MilestonesService) {}
 
   // CREATE MILESTONE
   @Post()
@@ -60,10 +57,7 @@ export class MilestonesController {
   ) {
     const organizationId = requireOrganizationId(currentUser);
 
-    return this.milestonesService.findByProject(
-      projectId,
-      organizationId,
-    );
+    return this.milestonesService.findByProject(projectId, organizationId);
   }
 
   // GET ONE MILESTONE BY ID
