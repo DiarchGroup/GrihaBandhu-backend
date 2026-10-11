@@ -23,4 +23,13 @@ export class ContactService {
       },
     });
   }
+
+  // Get all contact messages
+  findAll(): Promise<contact_messages[]> {
+    return this.prisma.contact_messages.findMany({
+      orderBy: {
+        created_at: 'desc',
+      },
+    });
+  }
 }
