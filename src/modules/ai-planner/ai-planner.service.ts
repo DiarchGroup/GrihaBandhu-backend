@@ -126,9 +126,13 @@ export class AiPlannerService {
       await this.assertSessionInProject(dto.sessionId, projectId);
     }
 
-    // dto carries an extra sessionId key that PlannerPreferences does not
-    // declare; the provider's normalize() never reads it, so it is inert.
-    const result = await this.aiProvider.generatePlan(dto);
+    // keepFloors is a one-off instruction for this request, not a preference:
+    // persisting it would make a later full regenerate look like a revision.
+    const { keepFloors = [], ...preferences } = dto;
+
+    // preferences carries an extra sessionId key that PlannerPreferences does
+    // not declare; the provider's normalize() never reads it, so it is inert.
+    const result = await this.aiProvider.generatePlan(preferences);
 
     const sessionId = dto.sessionId ?? `planner_${randomUUID()}`;
     const staged = await this.writeDrawings(
@@ -138,10 +142,17 @@ export class AiPlannerService {
     );
 
     const supersededKeys = dto.sessionId
-      ? await this.currentStorageKeys(sessionId)
+      ? await this.currentStorageKeys(sessionId, keepFloors)
       : [];
 
-    await this.persistSession(projectId, sessionId, dto, result, staged);
+    await this.persistSession(
+      projectId,
+      sessionId,
+      preferences,
+      result,
+      staged,
+      keepFloors,
+    );
     await this.saveMessage(sessionId, 'bot', result.summary);
 
     // Only after the transaction commits: a file removed before a rollback
@@ -592,6 +603,7 @@ export class AiPlannerService {
     preferences: PlannerPreferencesDto,
     result: PlannerGenerateResult,
     staged: StagedDrawing[],
+    keepFloors: string[] = [],
   ): Promise<void> {
     const preferencesJson = JSON.stringify(preferences);
     // Text fields only — planner_images is the source of truth for drawings.
@@ -629,16 +641,23 @@ export class AiPlannerService {
       // Regenerating replaces the session's plan in place: one session is one
       // thread with one current plan, which is what "reload a session" means.
       // Two plans side by side means omitting sessionId to get a new session.
-      await tx.planner_images.deleteMany({ where: { session_id: sessionId } });
+      // A floor-wise revision names the floors it did not touch; their drawings
+      // (overlays included) are still true to the plan, so they stay.
+      await tx.planner_images.deleteMany({
+        where: { session_id: sessionId, floor: { notIn: keepFloors } },
+      });
       if (imageRows.length > 0) {
         await tx.planner_images.createMany({ data: imageRows });
       }
     });
   }
 
-  private async currentStorageKeys(sessionId: string): Promise<string[]> {
+  private async currentStorageKeys(
+    sessionId: string,
+    keepFloors: string[] = [],
+  ): Promise<string[]> {
     const rows = await this.prisma.planner_images.findMany({
-      where: { session_id: sessionId },
+      where: { session_id: sessionId, floor: { notIn: keepFloors } },
       select: { storage_key: true },
     });
     return rows.map((row) => row.storage_key);
