@@ -21,6 +21,19 @@ export class OrganizationMembershipService {
     );
   }
 
+  // WorkOS is the source of truth for who belongs to an organization — the
+  // local user_org_roles table is not written at runtime.
+  async listActiveMemberIds(organizationId: string): Promise<string[]> {
+    const memberships =
+      await this.workos.userManagement.listOrganizationMemberships({
+        organizationId,
+      });
+    const all = await memberships.autoPagination();
+    return all
+      .filter((membership) => membership.status === 'active')
+      .map((membership) => membership.userId);
+  }
+
   async findActiveMemberIdByEmail(
     email: string,
     organizationId: string,

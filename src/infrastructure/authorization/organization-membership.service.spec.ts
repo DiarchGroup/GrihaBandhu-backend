@@ -52,3 +52,28 @@ describe('OrganizationMembershipService.ensureActiveMembership', () => {
     });
   });
 });
+
+describe('OrganizationMembershipService.listActiveMemberIds', () => {
+  it('returns active members across every page, skipping pending and inactive', async () => {
+    const autoPagination = jest.fn(() =>
+      Promise.resolve([
+        { userId: 'user_1', status: 'active' },
+        { userId: 'user_2', status: 'pending' },
+        { userId: 'user_3', status: 'inactive' },
+        { userId: 'user_4', status: 'active' },
+      ]),
+    );
+    const listOrganizationMemberships = jest.fn(() => ({ autoPagination }));
+    const service = new OrganizationMembershipService({
+      userManagement: { listOrganizationMemberships },
+    } as never);
+
+    await expect(service.listActiveMemberIds('org_1')).resolves.toEqual([
+      'user_1',
+      'user_4',
+    ]);
+    expect(listOrganizationMemberships).toHaveBeenCalledWith({
+      organizationId: 'org_1',
+    });
+  });
+});
