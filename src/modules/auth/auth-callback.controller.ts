@@ -33,6 +33,8 @@ export class AuthCallbackController {
       httpOnly: true,
       secure: this.configService.get<string>('app.nodeEnv') === 'production',
       sameSite: 'lax',
+      // Persistent, not a browser-session cookie: a returning visitor stays signed in.
+      maxAge: 30 * 24 * 60 * 60 * 1000,
       path: '/',
     });
 
