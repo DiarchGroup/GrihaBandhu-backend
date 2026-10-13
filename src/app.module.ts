@@ -38,6 +38,7 @@ import { UserActionModule } from './modules/user-action/user-action.module';
 import { UsersModule } from './modules/users/users.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { MilestonesModule } from './modules/milesstones/milestones.module';
+import { SiteLogsModule } from './modules/site-logs/site-logs.module';
 @Module({
   imports: [
     ConfigModule,
@@ -73,6 +74,7 @@ import { MilestonesModule } from './modules/milesstones/milestones.module';
     DesignsModule,
     PaymentsModule,
     LiveMonitorModule,
+    SiteLogsModule,
     DashboardModule,
     AiPlannerModule,
     MilestonesModule,

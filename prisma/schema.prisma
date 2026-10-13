@@ -445,6 +445,7 @@ model projects {
   receipts           receipts[]
   site_activity_logs site_activity_logs[]
   site_cameras       site_cameras[]
+  site_logs          site_logs[]
   user_project_roles user_project_roles[]
   project_invitations project_invitations[]
   audit_logs         audit_logs[]
@@ -513,6 +514,23 @@ model site_activity_logs {
   color_key   String
   sort_order  Int
   projects    projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+// One supervisor entry per site visit. photo_keys are file names under
+// site-logs/<project_id>/ in object storage — no separate photos table.
+model site_logs {
+  id           String   @id
+  project_id   String
+  log_date     DateTime @db.Date
+  summary      String
+  labour_count Int?
+  weather      String?
+  photo_keys   String[]
+  created_by   String
+  created_at   DateTime @default(now())
+  projects     projects @relation(fields: [project_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([project_id, log_date])
 }
 
 model site_cameras {
