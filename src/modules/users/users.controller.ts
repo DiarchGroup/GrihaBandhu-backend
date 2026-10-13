@@ -12,6 +12,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireOrgPermission } from '../../common/decorators/org-permissions.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { requireOrganizationId } from '../../common/utils/require-organization-id';
 import { UsersService } from './users.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -61,12 +62,9 @@ export class UsersController {
 
   @Get()
   @RequireOrgPermission(MANAGE_USERS_PERMISSION)
-  @ApiOperation({ summary: 'List all users' })
-  findAll() {
-    // TODO: scope to the caller's organization once user_org_roles is
-    // enforced at runtime — today usersService.findAll() returns every user
-    // in the system regardless of organization.
-    return this.usersService.findAll();
+  @ApiOperation({ summary: "List the caller's organization's users" })
+  findAll(@CurrentUser() currentUser?: AuthenticatedUser) {
+    return this.usersService.findAll(requireOrganizationId(currentUser));
   }
 
   @Get(':id')

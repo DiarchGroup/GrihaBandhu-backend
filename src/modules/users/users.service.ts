@@ -39,8 +39,29 @@ export class UsersService {
     return created;
   }
 
-  findAll(): Promise<users[]> {
-    return this.prisma.users.findMany();
+  // Only users with an active role in this organization. user_org_roles is
+  // the org-level grant; project roles are included because project members
+  // are added via user_project_roles without an org-level row.
+  findAll(organizationId: string): Promise<users[]> {
+    return this.prisma.users.findMany({
+      where: {
+        OR: [
+          {
+            user_org_roles: {
+              some: { organization_id: organizationId, revoked_at: null },
+            },
+          },
+          {
+            user_project_roles: {
+              some: {
+                revoked_at: null,
+                projects: { organization_id: organizationId },
+              },
+            },
+          },
+        ],
+      },
+    });
   }
 
   async findOne(id: string): Promise<users> {
