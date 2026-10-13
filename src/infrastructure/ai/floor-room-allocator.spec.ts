@@ -1,4 +1,8 @@
-import { allocateRoomsToFloors, layoutLockFor } from './floor-room-allocator';
+import {
+  allocateRoomsToFloors,
+  layoutLockFor,
+  sizeRooms,
+} from './floor-room-allocator';
 
 describe('allocateRoomsToFloors', () => {
   it('puts gym and home theatre on exactly one floor each (not every floor)', () => {
@@ -101,5 +105,39 @@ describe('allocateRoomsToFloors', () => {
     expect(lock).toMatch(/THIS floor only/i);
     expect(lock).toMatch(/Ground floor/);
     expect(lock).toMatch(/Gym/i);
+  });
+});
+
+describe('sizeRooms', () => {
+  const area = (sizes: string[]) =>
+    sizes.reduce((sum, s) => {
+      const m = s.match(/(\d+)x(\d+)/);
+      return sum + (m ? Number(m[1]) * Number(m[2]) : 0);
+    }, 0);
+  const rooms = [
+    'Living room',
+    'Dining',
+    'Kitchen',
+    'Master bedroom',
+    'Bedroom 2',
+    'Bedroom 3',
+    'Powder room',
+    'Master bathroom',
+  ];
+
+  // Unscaled defaults for this list total 1208 sqft — more than the plot.
+  it('fits a 3BHK floor inside a 30x40 plot with room for walls', () => {
+    const sizes = sizeRooms(rooms, 30, 40);
+    expect(sizes).toHaveLength(rooms.length);
+    expect(area(sizes)).toBeLessThanOrEqual(30 * 40 * 0.85);
+    expect(area(sizes)).toBeGreaterThan(30 * 40 * 0.6);
+  });
+
+  it('never makes a room wider or deeper than the plot, and keeps open spaces open', () => {
+    const sizes = sizeRooms(['Swimming pool', 'Terrace garden'], 15, 15);
+    expect(sizes[1]).toBe('open');
+    const [, w, d] = sizes[0].match(/(\d+)x(\d+)/)!.map(Number);
+    expect(w).toBeLessThanOrEqual(15);
+    expect(d).toBeLessThanOrEqual(15);
   });
 });
