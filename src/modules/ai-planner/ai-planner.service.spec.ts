@@ -236,6 +236,45 @@ describe('AiPlannerService.generate', () => {
 
     expect(response.sessionId).toBe('planner_existing');
   });
+
+  it('keeps the drawings of floors a floor-wise revision did not touch', async () => {
+    const { storage } = fakeStorage();
+    const prisma = generatePrisma();
+    const deleteMany = jest.fn();
+    const upsert = jest.fn();
+    prisma.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<void>) =>
+      fn({
+        planner_sessions: { upsert },
+        planner_images: { deleteMany, createMany: jest.fn() },
+      }),
+    );
+    const generatePlan = jest.fn().mockResolvedValue(planWith([]));
+    const { service } = serviceWith(prisma, { generatePlan }, storage);
+
+    await service.generate('proj_1', SCOPE, {
+      ...PREFS,
+      sessionId: 'planner_existing',
+      keepFloors: ['Ground floor'],
+    });
+
+    const kept = {
+      session_id: 'planner_existing',
+      floor: { notIn: ['Ground floor'] },
+    };
+    expect(deleteMany).toHaveBeenCalledWith({ where: kept });
+    // The superseded-file sweep must skip the kept floors too, or their rows
+    // would survive pointing at deleted bytes.
+    expect(prisma.planner_images.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: kept }),
+    );
+    // A request-scoped instruction, never part of the stored preferences.
+    const [[generateArg]] = generatePlan.mock.calls as unknown[][];
+    expect(generateArg).not.toHaveProperty('keepFloors');
+    const [[upsertArg]] = upsert.mock.calls as {
+      update: { preferences_json: string };
+    }[][];
+    expect(upsertArg.update.preferences_json).not.toContain('keepFloors');
+  });
 });
 
 describe('AiPlannerService.chat', () => {
