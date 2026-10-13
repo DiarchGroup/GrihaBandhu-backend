@@ -349,7 +349,12 @@ function estimateRoomSize(name: string): string {
   if (/living/.test(n)) return '16x18 ft';
   if (/dining/.test(n)) return '12x12 ft';
   if (/kitchen/.test(n)) return '10x12 ft';
-  if (/theatre|theater/.test(n)) return '14x18 ft';
+  if (/pool/.test(n)) return '12x24 ft';
+  if (/sauna|steam|jacuzzi/.test(n)) return '6x8 ft';
+  if (/closet|laundry|utility|mud/.test(n)) return '6x8 ft';
+  if (/garage/.test(n)) return '12x20 ft';
+  if (/courtyard|deck|balcony/.test(n)) return 'open';
+  if (/theatre|theater|games/.test(n)) return '14x18 ft';
   if (/gym/.test(n)) return '12x14 ft';
   if (/pooja|puja/.test(n)) return '8x8 ft';
   if (/office|study/.test(n)) return '10x12 ft';

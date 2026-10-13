@@ -40,9 +40,20 @@ function specialFloorIndex(special: string, floorCount: number): number {
   const s = special.toLowerCase();
   if (floorCount <= 1) return 0;
 
-  if (/pool|swimming|terrace|roof/.test(s)) return floorCount - 1;
-  if (/pooja|puja|servant|store|parking|guest/.test(s)) return 0;
-  if (/theatre|theater|gym|office|study|library/.test(s)) {
+  if (/pool|swimming|terrace|roof|deck|sky lounge/.test(s))
+    return floorCount - 1;
+  if (
+    /pooja|puja|servant|store|parking|garage|guest|courtyard|laundry|utility|cellar|mud/.test(
+      s,
+    )
+  ) {
+    return 0;
+  }
+  if (
+    /theatre|theater|gym|office|study|library|sauna|steam|jacuzzi|spa|bar|games|music|play|yoga|meditation|balcony|closet|lounge/.test(
+      s,
+    )
+  ) {
     // Entertainment / workout / work: first upper floor when multi-storey.
     return Math.min(1, floorCount - 1);
   }
