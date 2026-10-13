@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { organizations, projects } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { WorkosService } from '../../infrastructure/workos/workos.service';
 
@@ -10,6 +11,7 @@ export class OrganizationsService {
     private readonly prisma: PrismaService,
     private readonly workos: WorkosService,
     private readonly auditLogService: AuditLogService,
+    private readonly organizationMembership: OrganizationMembershipService,
   ) {}
 
   findAll(): Promise<organizations[]> {
@@ -28,16 +30,23 @@ export class OrganizationsService {
     });
   }
 
+  // Membership and the org-level role both come from WorkOS; the local users
+  // table only supplies the display name and email. A member whose
+  // user.created webhook has not landed yet is still listed, without those.
   async listActiveMembers(organizationId: string) {
-    const assignments = await this.prisma.user_org_roles.findMany({
-      where: { organization_id: organizationId, revoked_at: null },
-      include: { users: true },
+    const members =
+      await this.organizationMembership.listActiveMembers(organizationId);
+    const rows = await this.prisma.users.findMany({
+      where: { id: { in: members.map((member) => member.userId) } },
+      select: { id: true, name: true, email: true },
     });
-    return assignments.map((assignment) => ({
-      userId: assignment.user_id,
-      name: assignment.users.name,
-      email: assignment.users.email,
-      roleId: assignment.role_id,
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return members.map((member) => ({
+      userId: member.userId,
+      name: byId.get(member.userId)?.name ?? null,
+      email: byId.get(member.userId)?.email ?? null,
+      // The WorkOS role slug, e.g. "admin" or "member".
+      roleId: member.roleSlug,
     }));
   }
 

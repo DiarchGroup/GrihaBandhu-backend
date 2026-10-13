@@ -91,6 +91,12 @@ describe('Estimate approval Phase 6 (e2e, real database)', () => {
     const boqBefore = await boqService.getBoqForProject(projectId, SCOPE);
     expect(boqBefore.lines).toHaveLength(0); // still draft, not in the BOQ yet
 
+    // Homeowner approval is only open on an estimate an admin has published.
+    await expect(
+      estimatesService.approve(projectId, SCOPE, estimate.id, {}),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await estimatesService.publish(projectId, SCOPE, estimate.id);
+
     const result = await estimatesService.approve(
       projectId,
       SCOPE,
@@ -98,8 +104,9 @@ describe('Estimate approval Phase 6 (e2e, real database)', () => {
       {},
     );
 
-    expect(result.status).toBe('APPROVED');
-    expect(result.version.snapshot_version).toBe(1);
+    expect(result.status).toBe('USER_APPROVED');
+    // Publishing snapshots v1; approval snapshots again.
+    expect(result.version.snapshot_version).toBe(2);
     expect(result.paymentMilestone).toBeNull();
 
     const boqAfter = await boqService.getBoqForProject(projectId, SCOPE);
@@ -136,6 +143,7 @@ describe('Estimate approval Phase 6 (e2e, real database)', () => {
       materialId,
       quantity: 1,
     });
+    await estimatesService.publish(projectId, SCOPE, draft.id);
 
     const changeRequest = await estimatesService.requestChanges(
       projectId,
@@ -163,6 +171,8 @@ describe('Estimate approval Phase 6 (e2e, real database)', () => {
       changeRequest.id,
       { resolutionNote: 'Switched brands as requested' },
     );
+    // A change request sends the estimate back to the admin, who republishes.
+    await estimatesService.publish(projectId, SCOPE, draft.id);
 
     const approved = await estimatesService.approve(
       projectId,
@@ -170,7 +180,7 @@ describe('Estimate approval Phase 6 (e2e, real database)', () => {
       draft.id,
       {},
     );
-    expect(approved.status).toBe('APPROVED');
+    expect(approved.status).toBe('USER_APPROVED');
   });
 
   it('optionally creates a payment milestone for the grand total on approval', async () => {
@@ -181,6 +191,7 @@ describe('Estimate approval Phase 6 (e2e, real database)', () => {
       draft.id,
       { materialId, quantity: 5 },
     );
+    await estimatesService.publish(projectId, SCOPE, draft.id);
 
     const result = await estimatesService.approve(projectId, SCOPE, draft.id, {
       createPaymentMilestones: true,

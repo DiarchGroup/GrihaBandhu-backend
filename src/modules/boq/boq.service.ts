@@ -186,8 +186,10 @@ export class BoqService {
   // A line with no estimate_id (the direct staff add-line path) is never
   // frozen and stays editable regardless of its own status column — that
   // column defaults to APPROVED for that path but has nothing to do with
-  // Phase 6 approval. Only a line belonging to an APPROVED estimate is
-  // actually frozen (spec 4.3 row 6: "Approval ... freezes estimate items").
+  // Phase 6 approval. A line is frozen once its estimate is published to the
+  // homeowner or approved (spec 4.3 row 6: "Approval ... freezes estimate
+  // items"): editing it here would change numbers the homeowner is reviewing
+  // or has signed off, bypassing EstimatesService.assertEditable.
   private async assertLineNotFrozen(line: {
     estimate_id: string | null;
   }): Promise<void> {
@@ -198,9 +200,13 @@ export class BoqService {
       where: { id: line.estimate_id },
       select: { status: true },
     });
-    if (estimate?.status === 'APPROVED') {
+    // 'APPROVED' is the pre-publish-flow name for 'USER_APPROVED'.
+    if (
+      estimate &&
+      ['PUBLISHED', 'USER_APPROVED', 'APPROVED'].includes(estimate.status)
+    ) {
       throw new ConflictException(
-        'This line belongs to an approved estimate and can no longer be edited',
+        `This line belongs to an estimate that is ${estimate.status} and can no longer be edited`,
       );
     }
   }

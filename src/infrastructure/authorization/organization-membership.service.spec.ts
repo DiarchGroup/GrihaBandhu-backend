@@ -52,3 +52,42 @@ describe('OrganizationMembershipService.ensureActiveMembership', () => {
     });
   });
 });
+
+describe('OrganizationMembershipService.listActiveMembers', () => {
+  function buildList() {
+    const autoPagination = jest.fn(() =>
+      Promise.resolve([
+        { userId: 'user_1', status: 'active', role: { slug: 'admin' } },
+        { userId: 'user_2', status: 'pending', role: { slug: 'member' } },
+        { userId: 'user_3', status: 'inactive', role: { slug: 'member' } },
+        { userId: 'user_4', status: 'active' },
+      ]),
+    );
+    const listOrganizationMemberships = jest.fn(() => ({ autoPagination }));
+    const service = new OrganizationMembershipService({
+      userManagement: { listOrganizationMemberships },
+    } as never);
+    return { service, listOrganizationMemberships };
+  }
+
+  it('returns active members across every page with their WorkOS role', async () => {
+    const { service, listOrganizationMemberships } = buildList();
+
+    await expect(service.listActiveMembers('org_1')).resolves.toEqual([
+      { userId: 'user_1', roleSlug: 'admin' },
+      { userId: 'user_4', roleSlug: null },
+    ]);
+    expect(listOrganizationMemberships).toHaveBeenCalledWith({
+      organizationId: 'org_1',
+    });
+  });
+
+  it('listActiveMemberIds returns just the ids', async () => {
+    const { service } = buildList();
+
+    await expect(service.listActiveMemberIds('org_1')).resolves.toEqual([
+      'user_1',
+      'user_4',
+    ]);
+  });
+});

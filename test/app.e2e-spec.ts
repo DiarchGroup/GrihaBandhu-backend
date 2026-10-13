@@ -16,11 +16,16 @@ describe('AppController (e2e)', () => {
     await app.init();
   });
 
-  it('/ (GET)', () => {
+  // Boot smoke test: fails if any module in AppModule cannot be resolved.
+  it('/health (GET) is public', () => {
     return request(app.getHttpServer())
-      .get('/')
+      .get('/health')
       .expect(200)
-      .expect('Hello World!');
+      .expect((res) => expect(res.body).toMatchObject({ status: 'ok' }));
+  });
+
+  it('rejects an unauthenticated protected route', () => {
+    return request(app.getHttpServer()).get('/users').expect(401);
   });
 
   afterEach(async () => {
