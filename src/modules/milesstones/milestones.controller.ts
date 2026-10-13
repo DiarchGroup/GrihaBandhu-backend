@@ -22,9 +22,7 @@ import { MilestonesService } from './milestones.service';
 @ApiTags('milestones')
 @Controller('projects/:projectId/milestones')
 export class MilestonesController {
-  constructor(
-    private readonly milestonesService: MilestonesService,
-  ) {}
+  constructor(private readonly milestonesService: MilestonesService) {}
 
   @Post()
   @RequireProjectPermission(PERMISSIONS.MILESTONE_EDIT)
@@ -53,10 +51,7 @@ export class MilestonesController {
   ) {
     const scope = resolveProjectAccessScope(currentUser);
 
-    return this.milestonesService.findByProject(
-      projectId,
-      scope,
-    );
+    return this.milestonesService.findByProject(projectId, scope);
   }
 
   @Get(':milestoneId')
@@ -69,11 +64,7 @@ export class MilestonesController {
   ) {
     const scope = resolveProjectAccessScope(currentUser);
 
-    return this.milestonesService.findOne(
-      projectId,
-      milestoneId,
-      scope,
-    );
+    return this.milestonesService.findOne(projectId, milestoneId, scope);
   }
 
   @Patch(':milestoneId')

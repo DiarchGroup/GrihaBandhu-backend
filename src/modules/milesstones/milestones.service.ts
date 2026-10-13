@@ -1,8 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 
 import { milestones } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
@@ -25,10 +22,7 @@ export class MilestonesService {
     projectId: string,
     scope: ProjectAccessScope,
   ): Promise<milestones[]> {
-    await this.projectAccessResolver.getAccessibleProject(
-      projectId,
-      scope,
-    );
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
     return this.prisma.milestones.findMany({
       where: {
@@ -45,10 +39,7 @@ export class MilestonesService {
     milestoneId: string,
     scope: ProjectAccessScope,
   ): Promise<milestones> {
-    await this.projectAccessResolver.getAccessibleProject(
-      projectId,
-      scope,
-    );
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
     return this.getOwnedOrThrow(projectId, milestoneId);
   }
@@ -59,11 +50,10 @@ export class MilestonesService {
     dto: CreateMilestonesDto,
     actorUserId?: string,
   ): Promise<milestones> {
-    const project =
-      await this.projectAccessResolver.getAccessibleProject(
-        projectId,
-        scope,
-      );
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
 
     const created = await this.prisma.milestones.create({
       data: {
@@ -96,16 +86,12 @@ export class MilestonesService {
     dto: UpdateMilestonesDto,
     actorUserId?: string,
   ): Promise<milestones> {
-    const project =
-      await this.projectAccessResolver.getAccessibleProject(
-        projectId,
-        scope,
-      );
-
-    const before = await this.getOwnedOrThrow(
+    const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
-      milestoneId,
+      scope,
     );
+
+    const before = await this.getOwnedOrThrow(projectId, milestoneId);
 
     const updated = await this.prisma.milestones.update({
       where: {
@@ -147,16 +133,12 @@ export class MilestonesService {
     scope: ProjectAccessScope,
     actorUserId?: string,
   ): Promise<milestones> {
-    const project =
-      await this.projectAccessResolver.getAccessibleProject(
-        projectId,
-        scope,
-      );
-
-    const before = await this.getOwnedOrThrow(
+    const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
-      milestoneId,
+      scope,
     );
+
+    const before = await this.getOwnedOrThrow(projectId, milestoneId);
 
     const removed = await this.prisma.milestones.delete({
       where: {
@@ -189,9 +171,7 @@ export class MilestonesService {
     });
 
     if (!milestone) {
-      throw new NotFoundException(
-        `Milestone ${milestoneId} not found`,
-      );
+      throw new NotFoundException(`Milestone ${milestoneId} not found`);
     }
 
     return milestone;

@@ -1,4 +1,3 @@
-
 import { NotFoundException } from '@nestjs/common';
 
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
@@ -37,11 +36,7 @@ describe('MilestonesService', () => {
     );
 
     await expect(
-      service.findOne(
-        'project_B',
-        'milestone_from_project_A',
-        SCOPE,
-      ),
+      service.findOne('project_B', 'milestone_from_project_A', SCOPE),
     ).rejects.toBeInstanceOf(NotFoundException);
 
     expect(milestoneFindFirst).toHaveBeenCalledWith({
