@@ -13,6 +13,7 @@ import { FloorPlanImageService } from './floor-plan-image.service';
 import {
   allocateRoomsToFloors,
   layoutLockFor,
+  sizeRooms,
   type AllocatedFloor,
 } from './floor-room-allocator';
 import type { Facing } from './floor-plan-prompt';
@@ -102,13 +103,14 @@ export class LangchainAiProvider implements AiProvider {
 
     return {
       ...structured,
-      rooms: floors.flatMap((floor) =>
-        floor.rooms.map((name) => ({
+      rooms: floors.flatMap((floor) => {
+        const sizes = sizeRooms(floor.rooms, spec.plotWidth, spec.plotDepth);
+        return floor.rooms.map((name, i) => ({
           name,
-          size: estimateRoomSize(name),
+          size: sizes[i],
           floor: floor.label,
-        })),
-      ),
+        }));
+      }),
       floors: houseLabels,
       floorPlans: [],
     };
@@ -273,6 +275,8 @@ function requestFor(
     bathrooms: spec.bathrooms,
     kitchenStyle: spec.kitchenStyle,
     rooms: floor.rooms,
+    // Same sizes the written plan lists, so the drawing's labels match it.
+    roomSizes: sizeRooms(floor.rooms, spec.plotWidth, spec.plotDepth),
     layoutLock: layoutLockFor(floor, houseLabels),
     notes: floor.notes,
   };
@@ -340,24 +344,6 @@ function parseFacing(vastu: string): Facing {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)));
-}
-
-function estimateRoomSize(name: string): string {
-  const n = name.toLowerCase();
-  if (/master bedroom/.test(n)) return '14x16 ft';
-  if (/bedroom/.test(n)) return '12x14 ft';
-  if (/living/.test(n)) return '16x18 ft';
-  if (/dining/.test(n)) return '12x12 ft';
-  if (/kitchen/.test(n)) return '10x12 ft';
-  if (/theatre|theater/.test(n)) return '14x18 ft';
-  if (/gym/.test(n)) return '12x14 ft';
-  if (/pooja|puja/.test(n)) return '8x8 ft';
-  if (/office|study/.test(n)) return '10x12 ft';
-  if (/bath|powder/.test(n)) return '6x8 ft';
-  if (/store|servant/.test(n)) return '8x10 ft';
-  if (/parking/.test(n)) return '12x18 ft';
-  if (/terrace|garden/.test(n)) return 'open';
-  return '10x12 ft';
 }
 
 function extractJson(text: string): unknown {

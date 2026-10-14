@@ -20,6 +20,9 @@ export interface FloorPlanRequest {
   kitchenStyle: 'open' | 'separate';
   // Rooms allocated to THIS floor only — never the whole-house list.
   rooms: string[];
+  // Size per room, parallel to `rooms` (e.g. "12x14 ft" or "open"). When given,
+  // the drawing must label rooms with exactly these instead of inventing sizes.
+  roomSizes?: string[];
   // Stable layout lock (same string for every drawing type on this floor).
   layoutLock?: string;
   notes?: string;
@@ -46,7 +49,7 @@ export function isOverlayDrawingType(type: DrawingType): boolean {
 // rather than a render. It differs slightly per drawing type.
 const STYLE_BY_TYPE: Record<DrawingType, string> = {
   'floor-plan': `- Furniture drawn as simple black line-art icons only (beds with a pillow rectangle, sofas with cushion divisions, dining tables with chairs, kitchen counters with a sink circle and stove square, toilets and basins as standard symbols).
-- Every room labeled with its name and dimensions in feet, e.g. "Bedroom 1  12' x 14'".`,
+- Every room labeled with its name and its dimensions exactly as given in the room list — never invent, round or change a dimension.`,
   electrical: `- Overlay standard electrical symbols: light points (circle with cross), switches, power sockets, distribution board, ceiling fan points and wiring runs as thin lines.
 - Label each room; include a small legend of the electrical symbols used.
 - Keep furniture as light grey linework only so wiring stays readable.`,
@@ -82,13 +85,17 @@ export function buildPrompt(input: FloorPlanRequest): string {
     bathrooms,
     kitchenStyle,
     rooms,
+    roomSizes,
     layoutLock,
     notes,
     fromReference,
   } = input;
 
+  const roomList = rooms.map((room, i) =>
+    roomSizes?.[i] ? `${room} (${roomSizes[i]})` : room,
+  );
   const roomsLine = rooms.length
-    ? `Rooms to place on this floor ONLY: ${rooms.join(', ')}.`
+    ? `Rooms to place on this floor ONLY (width x depth): ${roomList.join(', ')}.`
     : 'No dedicated rooms on this floor — open plan / circulation only.';
   const notesLine = notes
     ? `Additional preferences for this floor: ${notes.slice(0, NOTES_MAX_LENGTH)}`
@@ -133,6 +140,8 @@ ${consistencyBlock}
 LAYOUT REQUIREMENTS:
 - Plot size: ${plotWidth} ${unit} wide by ${plotDepth} ${unit} deep.
 - Entry facing: ${facing}.
+- Draw to scale: the exterior outline has exactly the plot's width-to-depth proportion and fills the canvas; each room's drawn size is proportional to its stated dimensions relative to the plot.
+- The overall dimension lines read exactly ${plotWidth} ${unit} (top) and ${plotDepth} ${unit} (left). Show no other dimension figures besides the room labels.
 - Floor being drawn: ${floorLabel}.
 - Whole house has ${bedrooms} bedroom(s) and ${bathrooms} bathroom(s) across all floors — this drawing is ONLY the ${floorLabel}.
 - Kitchen style for the house: ${kitchenStyle === 'open' ? 'open kitchen connected to the dining/living area' : 'separate enclosed kitchen'} (include kitchen only if listed in this floor's rooms).

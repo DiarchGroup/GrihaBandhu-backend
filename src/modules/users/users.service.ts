@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { users } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -14,6 +15,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLogService: AuditLogService,
+    private readonly organizationMembership: OrganizationMembershipService,
   ) {}
 
   async create(
@@ -39,8 +41,27 @@ export class UsersService {
     return created;
   }
 
-  findAll(): Promise<users[]> {
-    return this.prisma.users.findMany();
+  // Only this organization's users. Membership comes from WorkOS; users with a
+  // project role here are included too, because an invited member gets a
+  // project role (and a shadow row) before their WorkOS membership is active.
+  async findAll(organizationId: string): Promise<users[]> {
+    const memberIds =
+      await this.organizationMembership.listActiveMemberIds(organizationId);
+    return this.prisma.users.findMany({
+      where: {
+        OR: [
+          { id: { in: memberIds } },
+          {
+            user_project_roles: {
+              some: {
+                revoked_at: null,
+                projects: { organization_id: organizationId },
+              },
+            },
+          },
+        ],
+      },
+    });
   }
 
   async findOne(id: string): Promise<users> {

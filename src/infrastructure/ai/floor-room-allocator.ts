@@ -40,9 +40,20 @@ function specialFloorIndex(special: string, floorCount: number): number {
   const s = special.toLowerCase();
   if (floorCount <= 1) return 0;
 
-  if (/pool|swimming|terrace|roof/.test(s)) return floorCount - 1;
-  if (/pooja|puja|servant|store|parking|guest/.test(s)) return 0;
-  if (/theatre|theater|gym|office|study|library/.test(s)) {
+  if (/pool|swimming|terrace|roof|deck|sky lounge/.test(s))
+    return floorCount - 1;
+  if (
+    /pooja|puja|servant|store|parking|garage|guest|courtyard|laundry|utility|cellar|mud/.test(
+      s,
+    )
+  ) {
+    return 0;
+  }
+  if (
+    /theatre|theater|gym|office|study|library|sauna|steam|jacuzzi|spa|bar|games|music|play|yoga|meditation|balcony|closet|lounge/.test(
+      s,
+    )
+  ) {
     // Entertainment / workout / work: first upper floor when multi-storey.
     return Math.min(1, floorCount - 1);
   }
@@ -200,4 +211,57 @@ export function layoutLockFor(
     ? ` Do NOT draw rooms that belong on other floors (${others.join(', ')}). Those spaces exist elsewhere in the house.`
     : '';
   return onlyHere + notElsewhere;
+}
+
+// Typical [width, depth] in feet before fitting to the plot; null = open space.
+function defaultDims(name: string): [number, number] | null {
+  const n = name.toLowerCase();
+  if (/master bedroom/.test(n)) return [14, 16];
+  if (/bedroom/.test(n)) return [12, 14];
+  if (/living/.test(n)) return [16, 18];
+  if (/dining/.test(n)) return [12, 12];
+  if (/kitchen/.test(n)) return [10, 12];
+  if (/pool/.test(n)) return [12, 24];
+  if (/sauna|steam|jacuzzi/.test(n)) return [6, 8];
+  if (/closet|laundry|utility|mud/.test(n)) return [6, 8];
+  if (/garage/.test(n)) return [12, 20];
+  if (/courtyard|deck|balcony/.test(n)) return null;
+  if (/theatre|theater|games/.test(n)) return [14, 18];
+  if (/gym/.test(n)) return [12, 14];
+  if (/pooja|puja/.test(n)) return [8, 8];
+  if (/office|study/.test(n)) return [10, 12];
+  if (/bath|powder/.test(n)) return [6, 8];
+  if (/store|servant/.test(n)) return [8, 10];
+  if (/parking/.test(n)) return [12, 18];
+  if (/terrace|garden/.test(n)) return null;
+  return [10, 12];
+}
+
+// Share of the plot the rooms may occupy; the rest is walls, circulation and
+// stairs. Calibration knob — tune against real drawings.
+const USABLE_FRACTION = 0.75;
+// Big plot, few rooms: grow rooms, but not into absurd 30 ft bedrooms.
+const MAX_UPSCALE = 1.4;
+const MIN_ROOM_SIDE_FT = 4;
+
+/**
+ * Sizes for one floor's rooms (parallel to `rooms`), scaled so they fit the
+ * plot. Deterministic: the written plan and every drawing get the same numbers.
+ */
+// ponytail: uniform area scaling, not a layout solver — rooms are guaranteed to
+// fit by area, not to tile. Real coordinates need a solver + SVG renderer.
+export function sizeRooms(
+  rooms: string[],
+  plotWidth: number,
+  plotDepth: number,
+): string[] {
+  const dims = rooms.map(defaultDims);
+  const total = dims.reduce((sum, d) => sum + (d ? d[0] * d[1] : 0), 0);
+  const budget = plotWidth * plotDepth * USABLE_FRACTION;
+  const scale = total ? Math.min(Math.sqrt(budget / total), MAX_UPSCALE) : 1;
+  const fit = (side: number, max: number) =>
+    Math.max(MIN_ROOM_SIDE_FT, Math.min(Math.round(side * scale), max));
+  return dims.map((d) =>
+    d ? `${fit(d[0], plotWidth)}x${fit(d[1], plotDepth)} ft` : 'open',
+  );
 }

@@ -123,6 +123,17 @@ export class PlannerPreferencesDto {
   floorSpecs?: FloorSpecDto[];
 
   @ApiPropertyOptional({
+    description:
+      'Floor labels whose stored drawings survive this regenerate. Used by a floor-wise revision: only the revised floors lose their drawings and are redrawn. Ignored without sessionId. Not persisted with the preferences.',
+    example: ['Ground floor'],
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  keepFloors?: string[];
+
+  @ApiPropertyOptional({
     deprecated: true,
     description:
       'Ignored. Generate renders floor plans only; every other drawing type is requested one at a time via POST drawings. Still accepted so an older client does not trip forbidNonWhitelisted mid-deploy — delete once no client sends it.',
