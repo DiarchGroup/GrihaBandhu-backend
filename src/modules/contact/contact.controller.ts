@@ -1,9 +1,18 @@
-import { Body, Controller, Post, Get } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+
+import {
+  Body,
+  Controller,
+  DefaultValuePipe,
+  Get,
+  ParseIntPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { RequirePlatformAdmin } from '../../common/decorators/platform-admin.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { ContactService } from './contact.service';
 import { CreateContactMessageDto } from './dto/create-contact-message.dto';
-import { RequirePlatformAdmin } from '../../common/decorators/platform-admin.decorator';
 
 @ApiTags('contact')
 @Controller('contact')
@@ -17,10 +26,17 @@ export class ContactController {
     return this.contactService.create(dto);
   }
 
-  @Get()
   @RequirePlatformAdmin()
-  @ApiOperation({ summary: 'Get all contact form messages for admin' })
-  findAll() {
-    return this.contactService.findAll();
+  @Get()
+  @ApiOperation({
+    summary: 'Get paginated contact form messages for platform admin',
+  })
+  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, type: Number, example: 20 })
+  findAll(
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
+  ) {
+    return this.contactService.findAll(page, limit);
   }
 }

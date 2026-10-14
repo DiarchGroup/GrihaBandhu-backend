@@ -24,9 +24,21 @@ export class ContactService {
     });
   }
 
-  // Get all contact messages
-  findAll(): Promise<contact_messages[]> {
+  async findAll(
+    page = 1,
+    limit = 20,
+  ): Promise<contact_messages[]> {
+    const safePage =
+      Number.isInteger(page) && page > 0 ? page : 1;
+
+    const safeLimit =
+      Number.isInteger(limit) && limit > 0
+        ? Math.min(limit, 100)
+        : 20;
+
     return this.prisma.contact_messages.findMany({
+      skip: (safePage - 1) * safeLimit,
+      take: safeLimit,
       orderBy: {
         created_at: 'desc',
       },
