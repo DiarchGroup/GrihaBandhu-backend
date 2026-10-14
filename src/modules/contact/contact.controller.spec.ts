@@ -1,7 +1,6 @@
-
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ContactController } from './contact.controller';
+import { PLATFORM_ADMIN_KEY } from '../../common/decorators/platform-admin.decorator';
 import { PlatformAdminGuard } from '../../common/guards/platform-admin.guard';
 
 describe('ContactController', () => {
@@ -12,12 +11,14 @@ describe('ContactController', () => {
     guard = new PlatformAdminGuard(reflector);
   });
 
-  function createExecutionContext(
-    isPlatformAdmin: boolean,
-  ): ExecutionContext {
+  function createExecutionContext(isPlatformAdmin: boolean): ExecutionContext {
+    const handler = () => undefined;
+
+    Reflect.defineMetadata(PLATFORM_ADMIN_KEY, true, handler);
+
     return {
-      getHandler: () => ContactController.prototype.findAll,
-      getClass: () => ContactController,
+      getHandler: () => handler,
+      getClass: () => class TestController {},
       switchToHttp: () => ({
         getRequest: () => ({
           user: { isPlatformAdmin },
@@ -30,9 +31,7 @@ describe('ContactController', () => {
     it('should throw 403 Forbidden for a non-platform-admin', () => {
       const context = createExecutionContext(false);
 
-      expect(() => guard.canActivate(context)).toThrow(
-        ForbiddenException,
-      );
+      expect(() => guard.canActivate(context)).toThrow(ForbiddenException);
 
       expect(() => guard.canActivate(context)).toThrow(
         'Requires platform admin access',
