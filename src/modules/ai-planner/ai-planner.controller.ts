@@ -155,5 +155,3 @@ export class AiPlannerController {
     return this.aiPlannerService.getRevisions(projectId, scope);
   }
 }
-
-
