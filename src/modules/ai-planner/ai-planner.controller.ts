@@ -143,4 +143,17 @@ export class AiPlannerController {
       disposition: `inline; filename="${file.filename}"`,
     });
   }
+
+  // GET API AI PLANNER REVISIONS
+  @Get('revision')
+  @ApiOperation({ summary: 'Get design revisions for a project' })
+  getRevisions(
+    @Param('projectId') projectId: string,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.aiPlannerService.getRevisions(projectId, scope);
+  }
 }
+
+
