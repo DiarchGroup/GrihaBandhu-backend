@@ -829,6 +829,8 @@ model otp_verifications {
   project_name             String?
   location                 String?
   consumed_at              DateTime?
+  verified_at              DateTime?
+  project_id               String?
   created_at               DateTime  @default(now())
 
   users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
