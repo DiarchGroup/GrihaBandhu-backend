@@ -3,6 +3,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 
 import { milestones } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 
 import { CreateMilestonesDto } from './dto/create-milestones.dto';
@@ -12,37 +14,19 @@ import { UpdateMilestonesDto } from './dto/update-milestones.dto';
 export class MilestonesService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly projectAccessResolver: ProjectAccessResolver,
     private readonly auditLogService: AuditLogService,
   ) {}
 
-  // GET ALL MILESTONES
-  findAll(organizationId: string): Promise<milestones[]> {
-    return this.prisma.milestones.findMany({
-      where: {
-        projects: {
-          organization_id: organizationId,
-        },
-      },
-      orderBy: {
-        sort_order: 'asc',
-      },
-    });
-  }
-
-  // GET MILESTONES OF ONE PROJECT
   async findByProject(
     projectId: string,
-    organizationId: string,
+    scope: ProjectAccessScope,
   ): Promise<milestones[]> {
-    // First check whether project belongs to this organization
-    await this.getProjectOrThrow(projectId, organizationId);
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
 
     return this.prisma.milestones.findMany({
       where: {
         project_id: projectId,
-        projects: {
-          organization_id: organizationId,
-        },
       },
       orderBy: {
         sort_order: 'asc',
@@ -50,24 +34,31 @@ export class MilestonesService {
     });
   }
 
-  // GET ONE MILESTONE
-  async findOne(id: string, organizationId: string): Promise<milestones> {
-    return this.getOwnedOrThrow(id, organizationId);
+  async findOne(
+    projectId: string,
+    milestoneId: string,
+    scope: ProjectAccessScope,
+  ): Promise<milestones> {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+
+    return this.getOwnedOrThrow(projectId, milestoneId);
   }
 
-  // CREATE MILESTONE
   async create(
+    projectId: string,
+    scope: ProjectAccessScope,
     dto: CreateMilestonesDto,
-    organizationId: string,
     actorUserId?: string,
   ): Promise<milestones> {
-    // Check whether project belongs to this organization
-    await this.getProjectOrThrow(dto.project_id, organizationId);
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
 
     const created = await this.prisma.milestones.create({
       data: {
         id: `milestone_${randomUUID()}`,
-        project_id: dto.project_id,
+        project_id: projectId,
         title: dto.title,
         date_label: dto.date_label,
         status: dto.status,
@@ -75,10 +66,10 @@ export class MilestonesService {
       },
     });
 
-    // Create audit log
     await this.auditLogService.record({
       actorUserId,
-      organizationId,
+      organizationId: project.organization_id,
+      projectId,
       action: 'milestone.create',
       resourceType: 'milestones',
       resourceId: created.id,
@@ -88,59 +79,47 @@ export class MilestonesService {
     return created;
   }
 
-  // UPDATE MILESTONE
   async update(
-    id: string,
-    organizationId: string,
+    projectId: string,
+    milestoneId: string,
+    scope: ProjectAccessScope,
     dto: UpdateMilestonesDto,
     actorUserId?: string,
   ): Promise<milestones> {
-    // Get existing milestone and check ownership
-    const before = await this.getOwnedOrThrow(id, organizationId);
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
 
-    // If project_id is being changed,
-    // check that new project belongs to same organization.
-    if (dto.project_id !== undefined) {
-      await this.getProjectOrThrow(dto.project_id, organizationId);
-    }
+    const before = await this.getOwnedOrThrow(projectId, milestoneId);
 
     const updated = await this.prisma.milestones.update({
       where: {
-        id,
+        id: before.id,
       },
-
-      // Partial update:
-      // only fields supplied in PATCH request are updated.
       data: {
-        ...(dto.project_id !== undefined && {
-          project_id: dto.project_id,
-        }),
-
         ...(dto.title !== undefined && {
           title: dto.title,
         }),
-
         ...(dto.date_label !== undefined && {
           date_label: dto.date_label,
         }),
-
         ...(dto.status !== undefined && {
           status: dto.status,
         }),
-
         ...(dto.sort_order !== undefined && {
           sort_order: dto.sort_order,
         }),
       },
     });
 
-    // Create audit log
     await this.auditLogService.record({
       actorUserId,
-      organizationId,
+      organizationId: project.organization_id,
+      projectId,
       action: 'milestone.update',
       resourceType: 'milestones',
-      resourceId: id,
+      resourceId: updated.id,
       beforeJson: before,
       afterJson: updated,
     });
@@ -148,66 +127,51 @@ export class MilestonesService {
     return updated;
   }
 
-  // DELETE MILESTONE
   async remove(
-    id: string,
-    organizationId: string,
+    projectId: string,
+    milestoneId: string,
+    scope: ProjectAccessScope,
     actorUserId?: string,
   ): Promise<milestones> {
-    // Check ownership before deleting
-    const before = await this.getOwnedOrThrow(id, organizationId);
+    const project = await this.projectAccessResolver.getAccessibleProject(
+      projectId,
+      scope,
+    );
+
+    const before = await this.getOwnedOrThrow(projectId, milestoneId);
 
     const removed = await this.prisma.milestones.delete({
       where: {
-        id,
+        id: before.id,
       },
     });
 
-    // Create audit log
     await this.auditLogService.record({
       actorUserId,
-      organizationId,
+      organizationId: project.organization_id,
+      projectId,
       action: 'milestone.delete',
       resourceType: 'milestones',
-      resourceId: id,
+      resourceId: removed.id,
       beforeJson: before,
     });
 
     return removed;
   }
 
-  // CHECK PROJECT OWNERSHIP
-  private async getProjectOrThrow(projectId: string, organizationId: string) {
-    const project = await this.prisma.projects.findFirst({
-      where: {
-        id: projectId,
-        organization_id: organizationId,
-      },
-    });
-
-    if (!project) {
-      throw new NotFoundException(`Project ${projectId} not found`);
-    }
-
-    return project;
-  }
-
-  // CHECK MILESTONE OWNERSHIP
   private async getOwnedOrThrow(
-    id: string,
-    organizationId: string,
+    projectId: string,
+    milestoneId: string,
   ): Promise<milestones> {
     const milestone = await this.prisma.milestones.findFirst({
       where: {
-        id,
-        projects: {
-          organization_id: organizationId,
-        },
+        id: milestoneId,
+        project_id: projectId,
       },
     });
 
     if (!milestone) {
-      throw new NotFoundException(`Milestone ${id} not found`);
+      throw new NotFoundException(`Milestone ${milestoneId} not found`);
     }
 
     return milestone;
