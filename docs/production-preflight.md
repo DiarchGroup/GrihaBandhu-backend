@@ -22,4 +22,6 @@ Only `contents: read` GitHub permission, credential persistence disabled on chec
 
 ## Verification
 
+The report now includes a fixed `backup.reason`: unsupported/nonstandard endpoint, unavailable AWS CLI, failed instance-scoped metadata request, invalid/mismatched instance metadata, disabled retention, missing restore point, or metadata available. No raw AWS error or connection string is emitted. These describe the inspection result, not proof that backups are absent. If metadata is unavailable, an authorized operator must check the existing database's RDS backup retention/latest-restorable time and existing recovery-test evidence. This tool never creates a backup or restores a database.
+
 `node --test scripts/production-preflight.test.mjs` runs entirely locally with mocked SSH, database/provider fixtures and canary secret/customer text. It checks fail-closed readiness, metadata-only calls, error redaction, and workflow guards. Standard automatic CI also runs these tests without production secrets. Existing application CI remains enabled. Production authentication, topology, backup recovery, schema and deployment identity remain unverified until the manual inspection actually runs.
