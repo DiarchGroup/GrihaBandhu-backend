@@ -226,6 +226,12 @@ model design_documents {
 }
 
 model design_revisions {
+  requested_by String?
+  reviewed_by String?
+  review_note String?
+  reviewed_at DateTime?
+
+  @@index([project_id, created_at])
   id           String   @id
   project_id   String
   drawing_type String

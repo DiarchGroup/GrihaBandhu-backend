@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  Injectable,
+} from '@nestjs/common';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { buildImageUrl } from '../ai-planner/planner-plan.mapper';
+import { ReviewDesignRevisionDto } from './dto/review-design-revision.dto';
 import { CreateDesignRevisionDto } from './dto/create-design-revision.dto';
 
 const FREE_REVISION_LIMIT = 3;
@@ -112,37 +118,131 @@ export class DesignsService {
       scope,
     );
 
-    const used = await this.prisma.design_revisions.count({
-      where: { project_id: projectId },
-    });
-    if (used >= FREE_REVISION_LIMIT) {
-      throw new BadRequestException(
-        `Free revision limit of ${FREE_REVISION_LIMIT} reached for this project`,
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize quota checks for this project so simultaneous submits cannot exceed three.
+      await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`;
+      const revisionId = `revision_${dto.requestKey ?? randomUUID()}`;
+      if (dto.requestKey) {
+        const existing = await tx.design_revisions.findUnique({
+          where: { id: revisionId },
+        });
+        if (existing) {
+          if (
+            existing.project_id !== projectId ||
+            existing.requested_by !== actorUserId ||
+            existing.details !== dto.details.trim() ||
+            existing.drawing_type !== dto.drawingType
+          ) {
+            throw new ConflictException(
+              'This submission key was already used. Refresh before creating a new request.',
+            );
+          }
+          return existing;
+        }
+      }
+      const used = await tx.design_revisions.count({
+        where: { project_id: projectId },
+      });
+      if (used >= FREE_REVISION_LIMIT) {
+        throw new BadRequestException(
+          'All 3 included revision requests have been used. Paid revisions are not available online.',
+        );
+      }
+      const revision = await tx.design_revisions.create({
+        data: {
+          id: revisionId,
+          project_id: projectId,
+          drawing_type: dto.drawingType,
+          details: dto.details.trim(),
+          status: 'Submitted',
+          created_at: new Date().toISOString(),
+          requested_by: actorUserId,
+        },
+      });
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'design_revision.create',
+          resourceType: 'design_revisions',
+          resourceId: revision.id,
+          afterJson: revision,
+        },
+        tx,
       );
-    }
-
-    const revision = await this.prisma.design_revisions.create({
-      data: {
-        id: `revision_${randomUUID()}`,
-        project_id: projectId,
-        drawing_type: dto.drawingType,
-        details: dto.details,
-        status: 'Submitted',
-        created_at: new Date().toISOString(),
-      },
+      return revision;
     });
+  }
 
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
+  async listRevisions(projectId: string, scope: ProjectAccessScope) {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+    return this.prisma.design_revisions.findMany({
+      where: { project_id: projectId },
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+    });
+  }
+
+  async reviewRevision(
+    projectId: string,
+    revisionId: string,
+    scope: ProjectAccessScope,
+    dto: ReviewDesignRevisionDto,
+    actorUserId?: string,
+  ) {
+    const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
-      action: 'design_revision.create',
-      resourceType: 'design_revisions',
-      resourceId: revision.id,
-      afterJson: revision,
+      scope,
+    );
+    return this.prisma.$transaction(async (tx) => {
+      const before = await tx.design_revisions.findFirst({
+        where: { id: revisionId, project_id: projectId },
+      });
+      if (!before) throw new NotFoundException('Revision request not found');
+      if (
+        !['Submitted', 'In review'].includes(before.status) ||
+        before.status === dto.status ||
+        before.status !== dto.expectedStatus
+      ) {
+        throw new ConflictException(
+          'This request has changed. Refresh before reviewing it.',
+        );
+      }
+      const changed = await tx.design_revisions.updateMany({
+        where: {
+          id: revisionId,
+          project_id: projectId,
+          status: dto.expectedStatus,
+        },
+        data: {
+          status: dto.status,
+          review_note: dto.note.trim(),
+          reviewed_by: actorUserId,
+          reviewed_at: new Date(),
+        },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException(
+          'This request has changed. Refresh before reviewing it.',
+        );
+      const revision = await tx.design_revisions.findFirstOrThrow({
+        where: { id: revisionId, project_id: projectId },
+      });
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'design_revision.review',
+          resourceType: 'design_revisions',
+          resourceId: revisionId,
+          beforeJson: before,
+          afterJson: revision,
+        },
+        tx,
+      );
+      return revision;
     });
-
-    return revision;
   }
 
   /**

@@ -17,6 +17,7 @@ export const PERMISSIONS = {
   BOQ_CREATE_ESTIMATE: 'boq:create_estimate',
   ESTIMATE_GENERATE: 'estimate:generate',
   DRAWING_VIEW: 'drawing:view',
+  DRAWING_REQUEST_REVISION: 'drawing:request_revision',
   DRAWING_UPLOAD_REVISION: 'drawing:upload_revision',
   PAYMENT_VIEW: 'payment:view',
   PAYMENT_TRIGGER_REQUEST: 'payment:trigger_request',
@@ -81,6 +82,11 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   {
     code: PERMISSIONS.DRAWING_VIEW,
     description: 'View design documents/drawings',
+    category: 'drawing',
+  },
+  {
+    code: PERMISSIONS.DRAWING_REQUEST_REVISION,
+    description: 'Request an included design revision',
     category: 'drawing',
   },
   {
@@ -202,6 +208,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.CAMERA_VIEW,
       P.DRAWING_VIEW,
       P.DRAWING_UPLOAD_REVISION,
+      P.DRAWING_REQUEST_REVISION,
       P.DOCUMENT_APPROVE,
       P.BOQ_VIEW,
       P.BOQ_CREATE_ESTIMATE,
@@ -232,6 +239,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.CAMERA_VIEW,
       P.DRAWING_VIEW,
       P.DRAWING_UPLOAD_REVISION,
+      P.DRAWING_REQUEST_REVISION,
       P.DOCUMENT_APPROVE,
       P.BOQ_VIEW,
       P.BOQ_CREATE_ESTIMATE,
@@ -255,6 +263,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.CAMERA_VIEW,
       P.DRAWING_VIEW,
       P.DRAWING_UPLOAD_REVISION,
+      P.DRAWING_REQUEST_REVISION,
       P.BOQ_VIEW,
       P.BOQ_CREATE_ESTIMATE,
       P.ESTIMATE_GENERATE,
@@ -270,6 +279,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.DASHBOARD_VIEW,
       P.DRAWING_VIEW,
       P.DRAWING_UPLOAD_REVISION,
+      P.DRAWING_REQUEST_REVISION,
     ],
   },
   {
@@ -315,6 +325,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.BOQ_VIEW,
       P.ESTIMATE_GENERATE,
       P.DRAWING_VIEW,
+      P.DRAWING_REQUEST_REVISION,
       P.PAYMENT_VIEW,
       // Product spec 4.3 row 6: "Client or project manager can approve
       // estimate." Added here (Phase 6) — previously only Org
