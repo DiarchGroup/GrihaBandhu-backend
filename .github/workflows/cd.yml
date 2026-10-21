@@ -1,44 +1,52 @@
-name: Manual deployment
+name: Deploy to EC2
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  deploy:
-    name: Deploy to EC2
-    # Production deploy is separate from CI and requires a manual main-branch run.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+concurrency:
+  group: production-backend
+  cancel-in-progress: false
 
+jobs:
+  validate:
+    uses: ./.github/workflows/quality.yml
+
+  deploy:
+    needs: validate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Configure SSH
-        uses: webfactory/ssh-agent@v0.9.0
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.EC2_SSH_KEY }}
 
-      - name: Add EC2 to known_hosts
+      - name: Deploy exact commit with backup, migrations and health gates
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USERNAME }}
         run: |
+          set -euo pipefail
+          [[ "$EC2_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$EC2_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
           mkdir -p ~/.ssh
-          ssh-keyscan -H ${{ secrets.EC2_HOST }} >> ~/.ssh/known_hosts
-
-      - name: Deploy application
-        run: |
-          ssh ${{ secrets.EC2_USERNAME }}@${{ secrets.EC2_HOST }} << 'EOF'
-            set -e
-
-            cd /home/ubuntu/GrihaBandhu-backend
-
-            git fetch origin
-            git checkout main
-            git pull origin main
-
-            CI=true pnpm install --frozen-lockfile
-
-            pnpm run build
-
-            pm2 restart grihabandhu
-          EOF
+          ssh-keyscan -T 10 -H "$EC2_HOST" >> ~/.ssh/known_hosts
+          ssh -T -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes \
+            "$EC2_USER@$EC2_HOST" \
+            "cd /home/ubuntu/GrihaBandhu-backend && flock -n /home/ubuntu/.grihabandhu-deploy.lock node --input-type=module - '$GITHUB_SHA'" \
+            < scripts/deploy-production.mjs
+          curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 2 --max-time 10 \
+            https://www.grihabandhu.com/api/v1/health | node -e '
+              let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
+                if (JSON.parse(s).status !== "ok") process.exit(1);
+              });'
