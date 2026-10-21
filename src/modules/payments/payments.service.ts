@@ -274,11 +274,43 @@ export class PaymentsService {
         );
       }
 
+      // Lock/claim the project balance before counting receipts. This serializes
+      // settlement per project and prevents two different intents overspending.
+      const budgetClaim = await tx.projects.updateMany({
+        where: {
+          id: project.id,
+          total_budget_inr: currentProject.total_budget_inr,
+          amount_paid_inr: {
+            lte: currentProject.total_budget_inr - intent.amount_inr,
+          },
+        },
+        data: {
+          amount_paid_inr: { increment: intent.amount_inr },
+          last_updated_at: confirmedAt,
+        },
+      });
+      if (budgetClaim.count !== 1)
+        throw new BadRequestException(
+          'Project balance changed; refresh before confirming this payment',
+        );
+
       let milestone: payment_milestones | null = null;
       if (intent.payment_milestone_id) {
-        milestone = await tx.payment_milestones.update({
-          where: { id: intent.payment_milestone_id },
+        const milestoneClaim = await tx.payment_milestones.updateMany({
+          where: {
+            id: intent.payment_milestone_id,
+            project_id: project.id,
+            status: 'Due',
+            amount_inr: intent.amount_inr,
+          },
           data: { status: 'Paid' },
+        });
+        if (milestoneClaim.count !== 1)
+          throw new BadRequestException(
+            'This milestone is no longer due for this amount',
+          );
+        milestone = await tx.payment_milestones.findFirstOrThrow({
+          where: { id: intent.payment_milestone_id, project_id: project.id },
         });
       }
 
@@ -301,14 +333,6 @@ export class PaymentsService {
             confirmedAt,
           }),
           created_at: confirmedAt,
-        },
-      });
-
-      await tx.projects.update({
-        where: { id: project.id },
-        data: {
-          amount_paid_inr: { increment: intent.amount_inr },
-          last_updated_at: confirmedAt,
         },
       });
 

@@ -200,6 +200,12 @@ describe('PaymentsService.confirmIntent settlement', () => {
           .mockResolvedValue({ ...PENDING_INTENT, status: 'Confirmed' }),
       },
       payment_milestones: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findFirstOrThrow: jest.fn().mockResolvedValue({
+          id: 'pm_1',
+          status: 'Paid',
+          label: 'Foundation',
+        }),
         update: jest.fn().mockResolvedValue({
           id: 'pm_1',
           status: 'Paid',
@@ -213,6 +219,9 @@ describe('PaymentsService.confirmIntent settlement', () => {
         ),
       },
       projects: {
+        updateMany: jest.fn((_args: Prisma.projectsUpdateManyArgs) =>
+          Promise.resolve({ count: 1 }),
+        ),
         findUniqueOrThrow: jest.fn().mockResolvedValue({
           ...PROJECT,
           amount_paid_inr: 0,
@@ -262,6 +271,20 @@ describe('PaymentsService.confirmIntent settlement', () => {
     expect(tx.projects.update).not.toHaveBeenCalled();
   });
 
+  it('rejects a second intent for an already settled milestone', async () => {
+    const tx = txMock();
+    const milestoneClaim = jest.fn().mockResolvedValue({ count: 0 });
+    Object.assign(tx.payment_milestones, { updateMany: milestoneClaim });
+    Object.assign(tx.projects, {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    });
+    const service = serviceWith(tx);
+    await expect(
+      service.confirmIntent('project_1', 'intent_2', SCOPE),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.receipts.create).not.toHaveBeenCalled();
+  });
+
   it('atomically settles intent, milestone, receipt, and project budget', async () => {
     const tx = txMock();
     const service = serviceWith(tx);
@@ -282,15 +305,24 @@ describe('PaymentsService.confirmIntent settlement', () => {
     expect(updateManyArgs.data.status).toBe('Confirmed');
     expect(typeof updateManyArgs.data.confirmed_at).toBe('string');
 
-    expect(tx.payment_milestones.update).toHaveBeenCalledWith(
+    expect(tx.payment_milestones.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'pm_1' },
+        where: {
+          id: 'pm_1',
+          project_id: 'project_1',
+          status: 'Due',
+          amount_inr: 500,
+        },
         data: { status: 'Paid' },
       }),
     );
 
-    const [[projectsUpdateArgs]] = tx.projects.update.mock.calls;
-    expect(projectsUpdateArgs.where).toEqual({ id: 'project_1' });
+    const [[projectsUpdateArgs]] = tx.projects.updateMany.mock.calls;
+    expect(projectsUpdateArgs.where).toEqual({
+      id: 'project_1',
+      total_budget_inr: 1000,
+      amount_paid_inr: { lte: 500 },
+    });
     expect(projectsUpdateArgs.data.amount_paid_inr).toEqual({
       increment: 500,
     });
@@ -299,6 +331,15 @@ describe('PaymentsService.confirmIntent settlement', () => {
     expect(auditRecord).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'payment_intent.confirm' }),
     );
+  });
+
+  it('rejects a concurrently changed budget before creating a receipt', async () => {
+    const tx = txMock();
+    tx.projects.updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      serviceWith(tx).confirmIntent('project_1', 'intent_1', SCOPE),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.receipts.create).not.toHaveBeenCalled();
   });
 
   it('rejects settlement that would push amount paid over the total budget', async () => {
