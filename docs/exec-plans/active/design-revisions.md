@@ -25,7 +25,7 @@ Homeowners submit included revision requests; assigned architects review them an
 
 ## Decisions
 
-- Reuse staff drawing upload permission for review; homeowners receive only the new request permission.
+- Use dedicated request and architect review permissions. Live verification found legacy homeowner upload grants; upload permission must never imply review authority.
 - Completed and rejected requests still count toward the three included requests; no paid flow or response-time guarantee.
 - In-app project review queue; no email/SMS notification service added.
 
