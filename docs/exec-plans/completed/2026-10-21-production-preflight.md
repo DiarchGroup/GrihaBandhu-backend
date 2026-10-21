@@ -34,6 +34,8 @@ Revert this additive workflow/tooling if needed; no production/data change to re
 
 ## Completion evidence
 
-Focused Node safety suite:9 passed; bash -n passed; YAML parsed and manual/main/repository/read-permission guards verified. pnpm verify passed (328 application tests/43 suites, format/lint/build).
+Focused Node safety suite:10 passed; bash -n passed; YAML parsed and manual/main/repository/read-permission guards verified. pnpm verify passed (328 application tests/43 suites, format/lint/build).
 
 Security self-review: fixed manual/main/repository guard, contents-read only, no arbitrary target/shell input, existing secret injection, no app imports or mutating production command, bounded requests and allowlisted output. SSH target trust and manual restore/rollout remain explicit limitations. No production workflow has been run; merge/deployment await parent review.
+
+Independent review correction: regression tests first failed on optional Git index locking, then passed after both production status calls used --no-optional-locks. No production command was run.

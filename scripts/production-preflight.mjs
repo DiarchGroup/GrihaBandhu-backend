@@ -332,17 +332,22 @@ export function sanitize(value, expected) {
   return safe;
 }
 
+export function inspectCheckout(run = command) {
+  return {
+    sha: sha(run('git', ['rev-parse', 'HEAD'])),
+    // Prevent status from refreshing/writing the production checkout's index.
+    clean: run('git', ['--no-optional-locks', 'status', '--porcelain']) === '',
+    onMain: run('git', ['branch', '--show-current']) === 'main',
+  };
+}
+
 export async function collect(expected) {
   const require = createRequire(resolve(process.cwd(), 'package.json'));
   const report = {
     version: 1,
     kind: 'grihabandhu-postgres',
     deploymentReady: false,
-    checkout: {
-      sha: sha(command('git', ['rev-parse', 'HEAD'])),
-      clean: command('git', ['status', '--porcelain']) === '',
-      onMain: command('git', ['branch', '--show-current']) === 'main',
-    },
+    checkout: inspectCheckout(),
     databaseHostHash: null,
     database: null,
     backup: {

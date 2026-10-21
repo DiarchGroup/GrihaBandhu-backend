@@ -14,6 +14,7 @@ import {
   backupMetadata,
   blockers,
   inspectPostgres,
+  inspectCheckout,
   manifest,
   migrationState,
   parseManifest,
@@ -30,6 +31,33 @@ const empty = () => ({
   databaseHostHash: 'c'.repeat(64),
   database: null,
   backup: { available: false },
+});
+
+test('checkout status disables optional index writes on the production checkout', () => {
+  const calls = [];
+  const checkout = inspectCheckout((executable, args) => {
+    assert.equal(executable, 'git');
+    calls.push(args);
+    if (args.includes('status')) {
+      assert.deepEqual(args, ['--no-optional-locks', 'status', '--porcelain']);
+      return '';
+    }
+    return args[0] === 'rev-parse' ? 'a'.repeat(40) : 'main';
+  });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(checkout, {
+    sha: 'a'.repeat(40),
+    clean: true,
+    onMain: true,
+  });
+  const unavailable = inspectCheckout((executable, args) =>
+    args.includes('status')
+      ? null
+      : args[0] === 'rev-parse'
+        ? 'a'.repeat(40)
+        : 'main',
+  );
+  assert.equal(unavailable.clean, false);
 });
 
 test('manifest includes reviewed SQL bytes and rejects malformed input', () => {

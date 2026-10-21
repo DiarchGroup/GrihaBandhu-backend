@@ -4,7 +4,7 @@ Status: implemented; execution pending review
 Owner: Deployment engineering
 Last verified: 2026-10-21
 
-The fixed SSH target is `/home/ubuntu/GrihaBandhu-backend`, using the same `EC2_HOST`, `EC2_USERNAME` and `EC2_SSH_KEY` secret injection as deployment. The checked-in script is streamed from the reviewed Actions commit; it does not require pulling new code onto the server. It uses existing server `dotenv`/`pg` dependencies and configuration without importing application modules.
+The fixed SSH target is `/home/ubuntu/GrihaBandhu-backend`, using the same `EC2_HOST`, `EC2_USERNAME` and `EC2_SSH_KEY` secret injection as deployment. The checked-in script is streamed from the reviewed Actions commit; it does not require pulling new code onto the server. It uses existing server `dotenv`/`pg` dependencies and configuration without importing application modules. Checkout status uses `git --no-optional-locks status --porcelain` to suppress optional index refresh/writes.
 
 The first SQL statement is `BEGIN READ ONLY`. It reads database/role identity fingerprints, `_prisma_migrations` names/checksums/status (never migration error logs), and the four relevant tables' column catalogs. The reviewed runner checkout supplies migration names and exact SQL checksums, so an old server checkout cannot hide the two new pending migrations. Rollback/connection close run on error; no application data is selected. Connection/query timeouts are five seconds.
 
