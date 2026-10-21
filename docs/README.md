@@ -20,6 +20,8 @@ Agent entry points are [AGENTS.md](../AGENTS.md) and
 | Authentication, tenancy, and data safety      | [Security](SECURITY.md)                         |
 | Runtime failure and recovery expectations     | [Reliability](RELIABILITY.md)                   |
 
+Production release and recovery: [Deployment runbook](deployment.md).
+
 ## Documentation Rules
 
 - Prefer links to authoritative code over duplicated implementation detail.

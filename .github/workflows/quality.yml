@@ -1,6 +1,7 @@
 name: Quality
 
 on:
+  workflow_call:
   pull_request:
   push:
     branches:
@@ -37,6 +38,9 @@ jobs:
           # Prisma loads its config during postinstall client generation but
           # does not connect to the database. Keep this scoped to installation.
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/grihabandhu
+
+      - name: Test deployment failure gates
+        run: node --test scripts/deploy-production.test.mjs scripts/production-preflight.test.mjs
 
       - name: Verify repository
         run: pnpm verify

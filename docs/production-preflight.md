@@ -1,6 +1,6 @@
 # GrihaBandhu PostgreSQL preflight
 
-Status: implemented; execution pending review
+Status: implemented; separate read-only diagnostic
 Owner: Deployment engineering
 Last verified: 2026-10-21
 
@@ -10,7 +10,7 @@ The first SQL statement is `BEGIN READ ONLY`. It reads database/role identity fi
 
 For a standard RDS instance endpoint only, existing remote AWS CLI/IAM may read that exact instance's retention/latest-restorable metadata. No account-wide listing, snapshot, restore or permission change is attempted. Missing CLI/IAM, nonstandard endpoints, failed requests or endpoint mismatches are unavailable. Backup metadata is not a verified restore. The configured `.env` database and currently running PM2 process are not proven identical; that remains an explicit blocker. This script never invokes PM2 (which could start a daemon).
 
-## Manual operator action after review and merge
+## Manual diagnostic run
 
 In this repository's GitHub **Actions**, choose **Read-only production preflight**, **Run workflow**, branch **main**, then **Run workflow**. Do not select the deployment/release workflow. The repository, main-branch and manual-event guards reject other contexts; there are no target or shell inputs. An authorized Actions operator must dispatch it because the connected tools expose no dispatch operation.
 
@@ -23,3 +23,5 @@ Only `contents: read` GitHub permission, credential persistence disabled on chec
 ## Verification
 
 `node --test scripts/production-preflight.test.mjs` runs entirely locally with mocked SSH, database/provider fixtures and canary secret/customer text. It checks fail-closed readiness, metadata-only calls, error redaction, and workflow guards. Standard automatic CI also runs these tests without production secrets. Existing application CI remains enabled. Production authentication, topology, backup recovery, schema and deployment identity remain unverified until the manual inspection actually runs.
+
+Automatic deployment now uses the separate [deployment runbook](deployment.md). This diagnostic remains read-only and never replaces the release backup, migration or health gates.
