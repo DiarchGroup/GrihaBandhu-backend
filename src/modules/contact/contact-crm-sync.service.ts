@@ -14,6 +14,12 @@ import {
   Diarch360Adapter,
 } from '../../infrastructure/diarch360/diarch360.adapter';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  automaticScope,
+  ContactCrmDispatchState,
+  dueDeliveries,
+  retryAt,
+} from './contact-crm-dispatch-state';
 
 @Injectable()
 export class ContactCrmSyncService {
@@ -21,6 +27,7 @@ export class ContactCrmSyncService {
     private readonly prisma: PrismaService,
     private readonly adapter: Diarch360Adapter,
     private readonly audit: AuditLogService,
+    private readonly dispatchState: ContactCrmDispatchState,
   ) {}
 
   status(user?: AuthenticatedUser) {
@@ -36,14 +43,28 @@ export class ContactCrmSyncService {
       enabled,
       systemOfRecord: 'Diarch360',
       direction: 'one-way',
-      automaticDelivery: false,
+      automaticDelivery: enabled && this.dispatchState.policy().enabled,
+      automaticDispatch: this.dispatchState.snapshot(),
     };
   }
 
-  // Explicit platform-admin operation. No timer or automatic provider sends.
+  // Manual retry remains privileged and may deliberately bypass automatic backoff/scope.
   async dispatch(id: string, user?: AuthenticatedUser) {
     if (!user?.isPlatformAdmin || !user.id)
       throw new ForbiddenException('Requires platform admin access');
+    return this.deliver(id, user.id);
+  }
+
+  // Internal worker entry point only: no HTTP endpoint or impersonated admin.
+  async dispatchAutomatically(id: string) {
+    if (!this.dispatchState.policy().enabled)
+      throw new ServiceUnavailableException(
+        'Automatic CRM dispatch is disabled',
+      );
+    return this.deliver(id);
+  }
+
+  private async deliver(id: string, actorId?: string) {
     const contact = await this.prisma.contact_messages.findUnique({
       where: { id },
       include: { crm_delivery: true },
@@ -59,12 +80,26 @@ export class ContactCrmSyncService {
     this.adapter.assertConfigured();
     const now = new Date();
     const leaseToken = randomUUID();
+    const policy = this.dispatchState.policy();
     const claim = await this.prisma.contact_crm_outbox.updateMany({
       where: {
         contact_id: id,
+        contact: { consent_to_contact: true },
+        attempts: contact.crm_delivery.attempts,
+        ...(actorId
+          ? {}
+          : {
+              AND: [
+                automaticScope(policy.cutoff, policy.references),
+                dueDeliveries(now),
+              ],
+            }),
         OR: [
           { status: { in: ['pending', 'failed', 'uncertain'] } },
-          { status: 'sending', lease_until: { lt: now } },
+          {
+            status: 'sending',
+            OR: [{ lease_until: null }, { lease_until: { lte: now } }],
+          },
         ],
       },
       data: {
@@ -80,16 +115,20 @@ export class ContactCrmSyncService {
       data: {
         id: randomUUID(),
         contact_id: id,
-        actor_id: user.id,
+        actor_id: actorId,
         action: 'crm.attempt',
-        after_json: { status: 'sending' },
+        after_json: {
+          status: 'sending',
+          mode: actorId ? 'manual' : 'automatic',
+        },
       },
     });
     await this.audit.record({
-      actorUserId: user.id,
+      actorUserId: actorId,
       action: 'contact.crm.attempt',
       resourceType: 'contact_messages',
       resourceId: id,
+      afterJson: { mode: actorId ? 'manual' : 'automatic' },
     });
     let leadId: string;
     try {
@@ -101,7 +140,10 @@ export class ContactCrmSyncService {
         data: {
           status: code === 'uncertain' ? 'uncertain' : 'failed',
           last_error_code: code,
-          lease_until: null,
+          lease_until:
+            code === 'uncertain'
+              ? retryAt(contact.crm_delivery.attempts + 1, new Date())
+              : null,
           lease_token: null,
         },
       });
@@ -110,13 +152,13 @@ export class ContactCrmSyncService {
           data: {
             id: randomUUID(),
             contact_id: id,
-            actor_id: user.id,
+            actor_id: actorId,
             action: 'crm.unconfirmed',
             after_json: { code },
           },
         });
         await this.audit.record({
-          actorUserId: user.id,
+          actorUserId: actorId,
           action: 'contact.crm.unconfirmed',
           resourceType: 'contact_messages',
           resourceId: id,
@@ -146,14 +188,14 @@ export class ContactCrmSyncService {
         data: {
           id: randomUUID(),
           contact_id: id,
-          actor_id: user.id,
+          actor_id: actorId,
           action: 'crm.synced',
           after_json: { leadId },
         },
       });
     });
     await this.audit.record({
-      actorUserId: user.id,
+      actorUserId: actorId,
       action: 'contact.crm.synced',
       resourceType: 'contact_messages',
       resourceId: id,
