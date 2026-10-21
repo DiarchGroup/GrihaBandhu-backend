@@ -7,6 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { Server } from 'node:http';
 import { ProjectRbacGuard } from '../../common/guards/project-rbac.guard';
 import { EffectiveAccessResolver } from '../../infrastructure/authorization/effective-access-resolver.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
@@ -104,7 +105,7 @@ describe('milestone HTTP contract (isolated providers)', () => {
   });
 
   it('accepts the BFF payload without project_id on the nested route', async () => {
-    await request(app.getHttpServer())
+    await request(app.getHttpServer() as Server)
       .post('/api/v1/projects/own/milestones')
       .set('x-test-permission', 'milestone:edit')
       .send(payload)
@@ -117,7 +118,7 @@ describe('milestone HTTP contract (isolated providers)', () => {
     });
   });
   it('rejects the old DTO project_id field', async () => {
-    await request(app.getHttpServer())
+    await request(app.getHttpServer() as Server)
       .post('/api/v1/projects/own/milestones')
       .set('x-test-permission', 'milestone:edit')
       .send({ ...payload, project_id: 'foreign' })
@@ -125,11 +126,11 @@ describe('milestone HTTP contract (isolated providers)', () => {
     expect(create).not.toHaveBeenCalled();
   });
   it('requires authentication and milestone:edit rather than project:edit', async () => {
-    await request(app.getHttpServer())
+    await request(app.getHttpServer() as Server)
       .post('/api/v1/projects/own/milestones')
       .send(payload)
       .expect(401);
-    await request(app.getHttpServer())
+    await request(app.getHttpServer() as Server)
       .post('/api/v1/projects/own/milestones')
       .set('x-test-permission', 'project:edit')
       .send(payload)
@@ -137,7 +138,7 @@ describe('milestone HTTP contract (isolated providers)', () => {
     expect(create).not.toHaveBeenCalled();
   });
   it('rejects a foreign project even when the permission guard permits the role', async () => {
-    await request(app.getHttpServer())
+    await request(app.getHttpServer() as Server)
       .post('/api/v1/projects/foreign/milestones')
       .set('x-test-permission', 'milestone:edit')
       .send(payload)
@@ -145,7 +146,7 @@ describe('milestone HTTP contract (isolated providers)', () => {
     expect(create).not.toHaveBeenCalled();
   });
   it('does not expose a milestone from another project', async () => {
-    await request(app.getHttpServer())
+    await request(app.getHttpServer() as Server)
       .get('/api/v1/projects/own/milestones/foreign-milestone')
       .set('x-test-permission', 'project:view')
       .expect(404);

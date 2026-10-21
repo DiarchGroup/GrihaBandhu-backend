@@ -1,6 +1,12 @@
 import * as Joi from 'joi';
 
 export const validationSchema = Joi.object({
+  DIARCH360_CRM_ENABLED: Joi.boolean().default(false),
+  DIARCH360_CRM_BASE_URL: Joi.string()
+    .uri({ scheme: ['https', 'http'] })
+    .allow('')
+    .default(''),
+  DIARCH360_CRM_TOKEN: Joi.string().allow('').default(''),
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
