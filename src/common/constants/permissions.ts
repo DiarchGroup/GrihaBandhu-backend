@@ -18,6 +18,7 @@ export const PERMISSIONS = {
   ESTIMATE_GENERATE: 'estimate:generate',
   DRAWING_VIEW: 'drawing:view',
   DRAWING_REQUEST_REVISION: 'drawing:request_revision',
+  DRAWING_REVIEW_REVISION: 'drawing:review_revision',
   DRAWING_UPLOAD_REVISION: 'drawing:upload_revision',
   PAYMENT_VIEW: 'payment:view',
   PAYMENT_TRIGGER_REQUEST: 'payment:trigger_request',
@@ -87,6 +88,11 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   {
     code: PERMISSIONS.DRAWING_REQUEST_REVISION,
     description: 'Request an included design revision',
+    category: 'drawing',
+  },
+  {
+    code: PERMISSIONS.DRAWING_REVIEW_REVISION,
+    description: 'Review design revision requests and share feedback',
     category: 'drawing',
   },
   {
@@ -278,6 +284,7 @@ export const ROLE_CATALOG: RoleDef[] = [
       P.PROJECT_VIEW,
       P.DASHBOARD_VIEW,
       P.DRAWING_VIEW,
+      P.DRAWING_REVIEW_REVISION,
       P.DRAWING_UPLOAD_REVISION,
       P.DRAWING_REQUEST_REVISION,
     ],

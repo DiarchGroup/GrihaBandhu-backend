@@ -184,7 +184,7 @@ describe('revision workflow', () => {
     expectedStatus: 'Submitted',
     note: 'Updated plan is in the floor plans tab.',
   };
-  it('grants homeowner request permission without staff review/upload authority', () => {
+  it('grants homeowner request permission without architect review authority', () => {
     const homeowner = ROLE_CATALOG.find(
       (r) => r.id === ROLES.CLIENT_HOMEOWNER,
     )!;
@@ -192,7 +192,7 @@ describe('revision workflow', () => {
       PERMISSIONS.DRAWING_REQUEST_REVISION,
     );
     expect(homeowner.permissions).not.toContain(
-      PERMISSIONS.DRAWING_UPLOAD_REVISION,
+      PERMISSIONS.DRAWING_REVIEW_REVISION,
     );
     expect(
       Reflect.getMetadata(
@@ -211,7 +211,7 @@ describe('revision workflow', () => {
           'reviewRevision',
         )!.value as object,
       ),
-    ).toContain(PERMISSIONS.DRAWING_UPLOAD_REVISION);
+    ).toContain(PERMISSIONS.DRAWING_REVIEW_REVISION);
     expect(
       Reflect.getMetadata(
         PROJECT_PERMISSIONS_KEY,

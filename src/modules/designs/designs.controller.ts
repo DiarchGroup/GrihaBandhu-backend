@@ -56,7 +56,7 @@ export class DesignsController {
     );
   }
 
-  @RequireProjectPermission(PERMISSIONS.DRAWING_UPLOAD_REVISION)
+  @RequireProjectPermission(PERMISSIONS.DRAWING_REVIEW_REVISION)
   @Patch('revisions/:revisionId')
   @ApiOperation({
     summary: 'Review a revision request with homeowner-visible feedback',
