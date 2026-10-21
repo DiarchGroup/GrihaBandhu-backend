@@ -239,14 +239,55 @@ export class ProjectsService {
     projectName: string,
     location: string,
     phone: string,
+    verificationId?: string,
   ): Promise<projects> {
     const user = await this.usersService.findOne(userId);
     const customerName = user.name ?? user.email;
 
+    let newlyCreated = false;
     const created = await this.prisma.$transaction(async (tx) => {
+      const projectId = verificationId
+        ? `project_${verificationId}`
+        : `project_${randomUUID()}`;
+      if (verificationId) {
+        const verification = await tx.otp_verifications.findFirst({
+          where: {
+            id: verificationId,
+            user_id: userId,
+            phone,
+            purpose: 'demo_project_phone_verification',
+            verified_at: { not: null },
+          },
+        });
+        if (!verification)
+          throw new BadRequestException('Phone verification is required');
+        const claimed = await tx.otp_verifications.updateMany({
+          where: {
+            id: verificationId,
+            user_id: userId,
+            verified_at: { not: null },
+            project_id: null,
+          },
+          data: { project_id: projectId, consumed_at: new Date() },
+        });
+        if (claimed.count !== 1) {
+          const completed = await tx.otp_verifications.findFirstOrThrow({
+            where: { id: verificationId, user_id: userId },
+          });
+          return tx.projects.findFirstOrThrow({
+            where: {
+              id: completed.project_id!,
+              organization_id: organizationId,
+              user_project_roles: {
+                some: { user_id: userId, revoked_at: null },
+              },
+            },
+          });
+        }
+      }
       const project = await tx.projects.create({
         data: {
-          id: `project_${randomUUID()}`,
+          id: projectId,
           organization_id: organizationId,
           customer_name: customerName,
           project_name: projectName,
@@ -274,8 +315,11 @@ export class ProjectsService {
 
       await tx.users.update({ where: { id: userId }, data: { phone } });
 
+      newlyCreated = true;
       return project;
     });
+
+    if (!newlyCreated) return created;
 
     await this.auditLogService.record({
       actorUserId: userId,

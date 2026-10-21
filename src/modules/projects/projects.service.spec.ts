@@ -115,6 +115,94 @@ describe('ProjectsService.createDemoProject', () => {
   });
 });
 
+describe('ProjectsService verified onboarding transaction', () => {
+  it('binds verification to user and phone and commits its claim with the project', async () => {
+    const f = buildServiceForCreateDemoProject();
+    f.tx.otp_verifications = {
+      findFirst: jest.fn().mockResolvedValue({ id: 'otp1' }),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    };
+    await f.service.createDemoProject(
+      'user_1',
+      'org_demo',
+      'Home',
+      'Pune',
+      '+919876543210',
+      'otp1',
+    );
+    expect(f.tx.otp_verifications.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'otp1',
+        user_id: 'user_1',
+        phone: '+919876543210',
+        purpose: 'demo_project_phone_verification',
+        verified_at: { not: null },
+      },
+    });
+    expect(f.tx.projects.create).toHaveBeenCalledWith({
+      data: partial({ id: 'project_otp1' }),
+    });
+    expect(f.tx.otp_verifications.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'otp1',
+        user_id: 'user_1',
+        verified_at: { not: null },
+        project_id: null,
+      },
+      data: partial({ project_id: 'project_otp1' }),
+    });
+  });
+  it('returns the same owned project after a concurrent claim or lost response', async () => {
+    const f = buildServiceForCreateDemoProject();
+    f.tx.otp_verifications = {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ id: 'otp1', project_id: 'project_otp1' }),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findFirstOrThrow: jest
+        .fn()
+        .mockResolvedValue({ project_id: 'project_otp1' }),
+    };
+    f.tx.projects.findFirstOrThrow = jest
+      .fn()
+      .mockResolvedValue({ id: 'project_otp1' });
+    expect(
+      await f.service.createDemoProject(
+        'user_1',
+        'org_demo',
+        'Home',
+        'Pune',
+        '+919876543210',
+        'otp1',
+      ),
+    ).toEqual({ id: 'project_otp1' });
+    expect(f.tx.projects.findFirstOrThrow).toHaveBeenCalledWith({
+      where: {
+        id: 'project_otp1',
+        organization_id: 'org_demo',
+        user_project_roles: { some: { user_id: 'user_1', revoked_at: null } },
+      },
+    });
+    expect(f.tx.projects.create).not.toHaveBeenCalled();
+    expect(f.auditLogService.record).not.toHaveBeenCalled();
+  });
+  it('refuses an unverified or foreign-user token before creating a project', async () => {
+    const f = buildServiceForCreateDemoProject();
+    f.tx.otp_verifications = { findFirst: jest.fn().mockResolvedValue(null) };
+    await expect(
+      f.service.createDemoProject(
+        'user_1',
+        'org_demo',
+        'Home',
+        'Pune',
+        '+919876543210',
+        'foreign',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(f.tx.projects.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('ProjectsService.findMineForUser', () => {
   it("scopes strictly by the caller's user_id on non-revoked roles, not by organization", async () => {
     const findMany = jest.fn(() => [{ id: 'project_1' }]);

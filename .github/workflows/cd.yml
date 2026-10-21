@@ -1,9 +1,7 @@
-name: Continuous Deployment
+name: Manual deployment
 
 on:
-  push:
-    branches:
-      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -11,6 +9,8 @@ permissions:
 jobs:
   deploy:
     name: Deploy to EC2
+    # Production deploy is separate from CI and requires a manual main-branch run.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

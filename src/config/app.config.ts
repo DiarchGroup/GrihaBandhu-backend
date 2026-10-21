@@ -162,3 +162,9 @@ export const twilioConfig = registerAs('twilio', (): TwilioConfig => ({
   messagingServiceSid: process.env.TWILIO_MESSAGING_SERVICE_SID ?? '',
   smsTemplate: process.env.TWILIO_SMS_TEMPLATE ?? '',
 }));
+
+export const diarch360Config = registerAs('diarch360', () => ({
+  enabled: process.env.DIARCH360_CRM_ENABLED === 'true',
+  baseUrl: process.env.DIARCH360_CRM_BASE_URL ?? '',
+  token: process.env.DIARCH360_CRM_TOKEN ?? '',
+}));

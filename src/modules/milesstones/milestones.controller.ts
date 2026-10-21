@@ -9,11 +9,11 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 
-import { PERMISSIONS } from 'src/common/constants/permissions';
-import { CurrentUser } from 'src/common/decorators/current-user.decorator';
-import { RequireProjectPermission } from 'src/common/decorators/project-permissions.decorator';
-import type { AuthenticatedUser } from 'src/common/interfaces/authenticated-user.interface';
-import { resolveProjectAccessScope } from 'src/infrastructure/authorization/project-access-scope';
+import { PERMISSIONS } from '../../common/constants/permissions';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireProjectPermission } from '../../common/decorators/project-permissions.decorator';
+import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { resolveProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
 
 import { CreateMilestonesDto } from './dto/create-milestones.dto';
 import { UpdateMilestonesDto } from './dto/update-milestones.dto';

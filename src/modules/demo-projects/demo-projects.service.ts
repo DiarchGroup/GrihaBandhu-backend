@@ -72,39 +72,48 @@ export class DemoProjectsService {
     dto: VerifyDemoOtpDto,
   ): Promise<{ projectId: string }> {
     const pending = await this.prisma.otp_verifications.findFirst({
-      where: {
-        user_id: userId,
-        phone: dto.phone,
-        purpose: PURPOSE,
-        consumed_at: null,
-      },
+      where: { user_id: userId, phone: dto.phone, purpose: PURPOSE },
       orderBy: { created_at: 'desc' },
     });
-    if (!pending) {
+    if (!pending || (pending.consumed_at && !pending.verified_at)) {
       throw new BadRequestException(
         'No pending verification for this phone number',
       );
     }
 
-    const valid = await this.otpProvider.verify(
-      pending.provider_verification_id,
-      dto.code,
-    );
-    if (!valid) {
-      throw new BadRequestException('Invalid or expired verification code');
+    if (
+      pending.verified_at &&
+      !pending.project_id &&
+      Date.now() - pending.verified_at.getTime() > 30 * 60 * 1000
+    ) {
+      throw new BadRequestException(
+        'Phone verification recovery expired; request a new code',
+      );
     }
 
-    // Claim the row atomically before acting on it — the same race-safe
-    // idiom ProjectsService.resolvePendingInvitationsForEmail uses, so a
-    // double-submit of the same valid code can't create two projects.
-    const claim = await this.prisma.otp_verifications.updateMany({
-      where: { id: pending.id, consumed_at: null },
-      data: { consumed_at: new Date() },
-    });
-    if (claim.count === 0) {
-      throw new ConflictException(
-        'This verification has already been completed',
+    // Successful provider verification grants this authenticated user/phone one
+    // provisioning attempt. Persist it before external membership work so a
+    // provider that consumes approved codes does not prevent safe recovery.
+    if (!pending.verified_at) {
+      const valid = await this.otpProvider.verify(
+        pending.provider_verification_id,
+        dto.code,
       );
+      if (!valid)
+        throw new BadRequestException('Invalid or expired verification code');
+      const verified = await this.prisma.otp_verifications.updateMany({
+        where: {
+          id: pending.id,
+          user_id: userId,
+          consumed_at: null,
+          verified_at: null,
+        },
+        data: { verified_at: new Date() },
+      });
+      if (verified.count === 0)
+        throw new ConflictException(
+          'This verification changed; retry to check its result',
+        );
     }
 
     const organizationId = this.config.getOrThrow<string>(
@@ -123,6 +132,7 @@ export class DemoProjectsService {
       pending.project_name!,
       pending.location!,
       dto.phone,
+      pending.id,
     );
 
     return { projectId: project.id };

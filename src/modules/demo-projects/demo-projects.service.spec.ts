@@ -146,7 +146,70 @@ describe('DemoProjectsService.verifyOtpAndCreateProject', () => {
       'My Dream Home',
       'Pune',
       '+919876543210',
+      'otpv_1',
     );
     expect(result).toEqual({ projectId: 'project_1' });
+  });
+});
+
+describe('verified OTP provisioning recovery', () => {
+  it('retries membership failure without asking a consumed provider code to verify again', async () => {
+    const row = {
+      id: 'otpv_1',
+      provider_verification_id: 'v1',
+      project_name: 'Home',
+      location: 'Pune',
+      consumed_at: null,
+      verified_at: null,
+      project_id: null,
+      created_at: new Date(),
+    };
+    const f = buildService({
+      findFirst: jest.fn(({ where }: { where: { consumed_at?: null } }) =>
+        where.consumed_at === null && row.consumed_at ? null : row,
+      ),
+      updateMany: jest.fn(({ data }: { data: object }) => {
+        Object.assign(row, data);
+        return { count: 1 };
+      }),
+      verify: jest.fn().mockResolvedValueOnce(true).mockResolvedValue(false),
+    });
+    f.organizationMembership.ensureActiveMembership.mockRejectedValueOnce(
+      new Error('membership unavailable') as never,
+    );
+    await expect(
+      f.service.verifyOtpAndCreateProject('user_1', {
+        phone: '+919876543210',
+        code: '123456',
+      }),
+    ).rejects.toThrow('membership unavailable');
+    await expect(
+      f.service.verifyOtpAndCreateProject('user_1', {
+        phone: '+919876543210',
+        code: '123456',
+      }),
+    ).resolves.toEqual({ projectId: 'project_1' });
+    expect(f.otpProvider.verify).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('verified OTP recovery window', () => {
+  it('rejects expired unprovisioned verification without a provider call', async () => {
+    const f = buildService({
+      findFirst: jest.fn(() => ({
+        id: 'otp1',
+        verified_at: new Date(Date.now() - 31 * 60 * 1000),
+        project_id: null,
+        consumed_at: null,
+      })),
+    });
+    await expect(
+      f.service.verifyOtpAndCreateProject('user_1', {
+        phone: '+919876543210',
+        code: '123456',
+      }),
+    ).rejects.toThrow('recovery expired');
+    expect(f.otpProvider.verify).not.toHaveBeenCalled();
+    expect(f.projectsService.createDemoProject).not.toHaveBeenCalled();
   });
 });

@@ -158,15 +158,58 @@ model estimate_versions {
 }
 
 model contact_messages {
-  id         String  @id
-  name       String
-  phone      String
-  email      String?
-  city       String?
-  plot_size  String?
-  help_type  String
-  message    String?
-  created_at String
+  id              String   @id
+  name            String
+  phone           String
+  email           String?
+  city            String?
+  plot_size       String?
+  help_type       String
+  message         String?
+  created_at      String
+  source          String   @default("legacy")
+  intent          String   @default("unspecified")
+  timeframe       String?
+  consent_to_contact Boolean @default(false)
+  idempotency_key String?  @unique
+  capture_hash    String?
+  updated_at      DateTime @default(now()) @updatedAt
+  events          contact_events[]
+
+  crm_delivery    contact_crm_outbox?
+
+  @@index([created_at])
+}
+
+// Durable intake handoff; sales stage, owner and next action belong to Diarch360.
+model contact_crm_outbox {
+  id              String   @id
+  contact_id      String   @unique
+  status          String   @default("pending")
+  attempts        Int      @default(0)
+  lease_until     DateTime?
+  lease_token     String?
+  crm_lead_id     String?
+  last_error_code String?
+  created_at      DateTime @default(now())
+  updated_at      DateTime @default(now()) @updatedAt
+  contact         contact_messages @relation(fields: [contact_id], references: [id], onDelete: Cascade)
+
+  @@index([status, created_at])
+}
+
+model contact_events {
+  id          String   @id
+  contact_id  String
+  actor_id    String?
+  action      String
+  before_json Json?
+  after_json  Json
+  created_at  DateTime @default(now())
+  contact     contact_messages @relation(fields: [contact_id], references: [id], onDelete: Cascade)
+  actor       users? @relation("contact_actor", fields: [actor_id], references: [id], onDelete: SetNull)
+
+  @@index([contact_id, created_at])
 }
 
 model design_documents {
@@ -701,6 +744,7 @@ model users {
   // they explicitly opt out.
   skip_landing_page Boolean  @default(false)
 
+  contact_events       contact_events[] @relation("contact_actor")
   user_org_roles       user_org_roles[]
   user_project_roles   user_project_roles[]
   permission_overrides permission_overrides[]
@@ -785,6 +829,8 @@ model otp_verifications {
   project_name             String?
   location                 String?
   consumed_at              DateTime?
+  verified_at              DateTime?
+  project_id               String?
   created_at               DateTime  @default(now())
 
   users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)

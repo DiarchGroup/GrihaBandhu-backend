@@ -20,3 +20,5 @@ use the `/api/v1` prefix unless noted.
 For request/response schemas, authorization decorators, and exact status codes,
 inspect the controller and generated Swagger document. Update this table when a
 module or route area is added, removed, or changes maturity.
+
+The [public enquiry and CRM handoff contract](contact-crm-intake.md) documents anonymous capture, platform-admin intake and the disabled-by-default Diarch360 adapter.

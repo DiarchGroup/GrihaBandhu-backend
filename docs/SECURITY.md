@@ -51,3 +51,7 @@
 Security-sensitive changes need negative tests: unauthenticated, insufficient
 permission, cross-tenant identifiers, invalid payloads, and replay/duplicate
 delivery where relevant. Run `pnpm verify` before handoff.
+
+## Construction enquiry integration
+
+See [the intake contract](product-specs/contact-crm-intake.md). Public captures cannot choose tenant or owner. CRM credentials remain server-only; availability responses expose no configuration. Intake and sync routes remain platform-admin-only. Sales state belongs to the CRM, not client-supplied input.
