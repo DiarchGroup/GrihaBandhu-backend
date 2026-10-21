@@ -677,6 +677,18 @@ export class AiPlannerService {
     );
   }
 
+  async getRevisions(projectId: string, scope: ProjectAccessScope) {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+    return this.prisma.design_revisions.findMany({
+      where: {
+        project_id: projectId,
+      },
+      orderBy: {
+        created_at: 'desc',
+      },
+    });
+  }
+
   private async assertSessionInProject(
     sessionId: string,
     projectId: string,
