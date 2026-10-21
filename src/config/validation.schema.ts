@@ -2,6 +2,22 @@ import * as Joi from 'joi';
 
 export const validationSchema = Joi.object({
   DIARCH360_CRM_ENABLED: Joi.boolean().default(false),
+  DIARCH360_CRM_AUTO_DISPATCH_ENABLED: Joi.boolean().default(false),
+  DIARCH360_CRM_AUTO_DISPATCH_FROM: Joi.string()
+    .isoDate()
+    .strict()
+    .pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/)
+    .when('DIARCH360_CRM_AUTO_DISPATCH_ENABLED', {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(''),
+    }),
+  DIARCH360_CRM_AUTO_INCLUDE_REFERENCES: Joi.string()
+    .pattern(
+      /^(contact_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(,contact_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}){0,19}$/,
+    )
+    .allow('')
+    .default(''),
   DIARCH360_CRM_BASE_URL: Joi.string()
     .uri({ scheme: ['https', 'http'] })
     .allow('')

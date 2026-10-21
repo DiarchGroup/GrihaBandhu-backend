@@ -5,13 +5,15 @@ import {
 } from '@nestjs/common';
 import { ContactCrmSyncService } from './contact-crm-sync.service';
 import { CrmDeliveryError } from '../../infrastructure/diarch360/diarch360.adapter';
+import { ContactCrmDispatchState } from './contact-crm-dispatch-state';
+import { ConfigService } from '@nestjs/config';
 
 const admin = { id: 'admin', isPlatformAdmin: true } as never;
 function fixture(status = 'pending') {
   const contact = {
     id: 'contact_1',
     consent_to_contact: true,
-    crm_delivery: { status, crm_lead_id: 'a'.repeat(24) },
+    crm_delivery: { status, crm_lead_id: 'a'.repeat(24), attempts: 0 },
   };
   const findUnique = jest.fn().mockResolvedValue(contact);
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
@@ -34,6 +36,7 @@ function fixture(status = 'pending') {
     } as never,
     adapter as never,
     { record } as never,
+    new ContactCrmDispatchState(new ConfigService()),
   );
   return { service, adapter, updateMany, update, create, contact };
 }

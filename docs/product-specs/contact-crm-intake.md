@@ -19,17 +19,19 @@ Diarch360 is the sales system of record. Its native lead status, assignee, next-
 ## Durable handoff
 
 - `GET /contact`, `GET /contact/crm-status`, `GET /contact/:id/history`.
-- `POST /contact/:id/crm-sync` is an explicit admin action, not a scheduled sender.
+- `POST /contact/:id/crm-sync` remains an explicit admin retry. Automatic delivery is separately gated by an enabled bridge, `DIARCH360_CRM_AUTO_DISPATCH_ENABLED=true` and an explicit stable UTC `DIARCH360_CRM_AUTO_DISPATCH_FROM`.
 - States: pending, sending, uncertain, failed, synced, blocked_consent. Synced means CRM intake acknowledged a stable lead ID, not that a customer received a message.
 - A 60-second lease and per-attempt fencing token prevent concurrent/stale completion writes. A worker that loses acknowledgement keeps the same external enquiry reference on retry.
 - The adapter uses only the coordinated Diarch360 `/api/internal/grihabandhu/leads` contract. It validates the returned reference/lead ID, rejects redirects, and uses a 10-second timeout. Nonlocal origins require HTTPS.
-- Live handoff is disabled by default. No background delivery, CRM status polling, AI scoring or customer notifications run from this feature.
+- Automatic delivery is off by default. The worker polls every 10 seconds in sequential batches of at most 10. It selects consented outbox rows created at/after the fixed activation cutoff, plus at most 20 exact approved `DIARCH360_CRM_AUTO_INCLUDE_REFERENCES`. It never drains other historical rows. Each atomic claim repeats consent/scope/readiness checks and compares the observed attempt count.
+- Pending rows and expired sending leases recover on restart. Uncertain failures persist the next eligible time in `lease_until`: 30 seconds, doubling to at most one hour. Permanent conflicts/rejections stay failed for admin review. Synced rows are not sent again. Admin retries intentionally bypass automatic scope/backoff while retaining consent and fencing.
+- The admin-only availability endpoint includes activation scope, last poll/error and batch counts without credentials or enquiry text. Per-enquiry state/history remains durable; generic worker logs never print provider errors or personal details. CRM status polling, AI scoring and customer outreach are not added.
 
 ## Migration and rollout
 
-The new contact migration is authored and tested in isolated embedded PostgreSQL; it has not been applied to a shared database. Regenerate Prisma after schema changes. Review/apply it through the normal deployment process before enabling the coordinated frontend/backend changes.
+The existing contact schema is already deployed. This dispatcher adds no migration and must not repeat the earlier migration rollout. `lease_until` is a retry eligibility timestamp for uncertain rows and a fencing lease expiry for sending rows.
 
-CRM must first deploy its tenant-bound, fingerprinted, transactional intake endpoint. Later enablement needs an explicitly approved target origin, dedicated credential, organization and owner configuration. Never use the public web-form endpoint or shared agent key. No credentials were configured in this task.
+CRM must first deploy its tenant-bound, fingerprinted, transactional intake endpoint with unassigned lead/task creation. Its validated service actor is audit identity, not the business owner. Enablement needs an explicitly approved target origin, dedicated credential, organization and service actor configuration. Never use the public web-form endpoint or shared agent key. No credentials were configured in this task.
 
 ## Verification
 

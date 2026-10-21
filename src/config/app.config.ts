@@ -167,4 +167,12 @@ export const diarch360Config = registerAs('diarch360', () => ({
   enabled: process.env.DIARCH360_CRM_ENABLED === 'true',
   baseUrl: process.env.DIARCH360_CRM_BASE_URL ?? '',
   token: process.env.DIARCH360_CRM_TOKEN ?? '',
+  autoDispatchEnabled:
+    process.env.DIARCH360_CRM_AUTO_DISPATCH_ENABLED === 'true',
+  autoDispatchFrom: process.env.DIARCH360_CRM_AUTO_DISPATCH_FROM ?? '',
+  autoIncludeReferences: (
+    process.env.DIARCH360_CRM_AUTO_INCLUDE_REFERENCES ?? ''
+  )
+    .split(',')
+    .filter(Boolean),
 }));
