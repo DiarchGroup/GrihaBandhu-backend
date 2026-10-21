@@ -56,7 +56,7 @@ export interface PlannerGenerateResult {
   // to redraw it.
   floors: string[];
   // Generated drawings, one per floor — fewer than `floors` when a render failed.
-  // Empty when the stub provider is active (no OPENAI_API_KEY configured).
+  // A missing provider rejects with 503 instead of returning a fabricated plan.
   floorPlans: FloorPlanImage[];
 }
 
