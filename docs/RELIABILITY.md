@@ -33,3 +33,7 @@ They remain tracked in the [technical debt tracker](exec-plans/tech-debt-tracker
 Manual payment confirmation claims both the due milestone (project and amount included) and the current project budget inside the settlement transaction. Distinct intents cannot settle one milestone twice or overspend a concurrently changing balance.
 
 OTP provider verification is durable before membership provisioning. An authenticated user can retry provisioning for the same verified phone for 30 minutes without consuming the provider code again. Verification claims, demo project creation, role and phone updates commit together; concurrent/lost-response retries return the existing owned project. Legacy consumed rows are not retroactively marked verified. The new OTP schema migration is authored only. Stub OTP still refuses production; missing AI configuration now returns 503 without promising architect follow-up.
+
+## Manual production deployment boundary (2026-10-21)
+
+The EC2 workflow is workflow_dispatch-only and accepts only a manual main-branch run; normal CI/Quality still run automatically. Merging cannot restart the production service. The deployment workflow intentionally does not apply migrations. Before any later explicit deployment, separately review and apply both new migrations through the normal operational approval process; otherwise contact and OTP code would expect absent columns. No migration or deployment was invoked while establishing this gate.
