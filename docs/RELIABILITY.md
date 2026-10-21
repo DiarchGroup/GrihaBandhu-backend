@@ -37,3 +37,5 @@ OTP provider verification is durable before membership provisioning. An authenti
 ## Manual production deployment boundary (2026-10-21)
 
 The EC2 workflow is workflow_dispatch-only and accepts only a manual main-branch run; normal CI/Quality still run automatically. Merging cannot restart the production service. The deployment workflow intentionally does not apply migrations. Before any later explicit deployment, separately review and apply both new migrations through the normal operational approval process; otherwise contact and OTP code would expect absent columns. No migration or deployment was invoked while establishing this gate.
+
+The separate [read-only preflight](production-preflight.md) collects reviewed migration/catalog and existing backup metadata through existing SSH injection. It cannot apply migrations or approve deployment; unverified runtime, restore and target evidence remains blocked. It requires an authorized manual Actions run after review and merge.

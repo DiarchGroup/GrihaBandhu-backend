@@ -29,6 +29,9 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Test read-only preflight safety without production access
+        run: node --test scripts/production-preflight.test.mjs
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
