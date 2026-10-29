@@ -27,6 +27,10 @@ describe('milestone HTTP contract (isolated providers)', () => {
 
   beforeAll(async () => {
     const prisma = {
+      $transaction: jest.fn((callback: (tx: unknown) => Promise<unknown>) =>
+        callback(prisma),
+      ),
+      $queryRaw: jest.fn().mockResolvedValue([]),
       projects: {
         findFirst: jest.fn(({ where }: { where: { id: string } }) =>
           where.id === 'own' ? { id: 'own', organization_id: 'org1' } : null,
@@ -34,6 +38,7 @@ describe('milestone HTTP contract (isolated providers)', () => {
       },
       milestones: {
         create,
+        findUnique: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
       },

@@ -1,8 +1,10 @@
+import type { PlannerJobContext } from './planner-jobs.service';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   Logger,
@@ -116,6 +118,7 @@ export class AiPlannerService {
     scope: ProjectAccessScope,
     dto: PlannerPreferencesDto,
     actorUserId?: string,
+    job?: PlannerJobContext,
   ): Promise<PlannerGenerateResponse> {
     const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
@@ -152,6 +155,7 @@ export class AiPlannerService {
       result,
       staged,
       keepFloors,
+      job,
     );
     await this.saveMessage(sessionId, 'bot', result.summary);
 
@@ -206,6 +210,7 @@ export class AiPlannerService {
     scope: ProjectAccessScope,
     dto: CreatePlannerDrawingDto,
     actorUserId?: string,
+    job?: PlannerJobContext,
   ): Promise<PlannerDrawing> {
     const project = await this.projectAccessResolver.getAccessibleProject(
       projectId,
@@ -258,6 +263,7 @@ export class AiPlannerService {
     return this.replaceDrawing(projectId, dto, imageBase64, {
       actorUserId,
       organizationId: project.organization_id ?? undefined,
+      job,
     });
   }
 
@@ -300,7 +306,11 @@ export class AiPlannerService {
     projectId: string,
     dto: CreatePlannerDrawingDto,
     imageBase64: string,
-    actor: { actorUserId?: string; organizationId?: string },
+    actor: {
+      actorUserId?: string;
+      organizationId?: string;
+      job?: PlannerJobContext;
+    },
   ): Promise<PlannerDrawing> {
     const existing = await this.prisma.planner_images.findFirst({
       where: {
@@ -334,6 +344,7 @@ export class AiPlannerService {
     const createdAt = new Date().toISOString();
     try {
       await this.prisma.$transaction(async (tx) => {
+        await this.assertJobFence(tx, actor.job);
         if (existing) {
           await tx.planner_images.delete({ where: { id: existing.id } });
         }
@@ -341,6 +352,7 @@ export class AiPlannerService {
           data: {
             id,
             session_id: dto.sessionId,
+            ...(actor.job ? { job_id: actor.job.id } : {}),
             floor: dto.floor,
             drawing_type: dto.drawingType,
             storage_key: storageKey,
@@ -604,6 +616,7 @@ export class AiPlannerService {
     result: PlannerGenerateResult,
     staged: StagedDrawing[],
     keepFloors: string[] = [],
+    job?: PlannerJobContext,
   ): Promise<void> {
     const preferencesJson = JSON.stringify(preferences);
     // Text fields only — planner_images is the source of truth for drawings.
@@ -623,17 +636,20 @@ export class AiPlannerService {
     }));
 
     await this.prisma.$transaction(async (tx) => {
+      await this.assertJobFence(tx, job);
       await tx.planner_sessions.upsert({
         where: { id: sessionId },
         update: {
           preferences_json: preferencesJson,
           result_json: resultJson,
+          last_job_id: job?.id ?? null,
         },
         create: {
           id: sessionId,
           project_id: projectId,
           preferences_json: preferencesJson,
           result_json: resultJson,
+          last_job_id: job?.id ?? null,
           created_at: createdAt,
         },
       });
@@ -650,6 +666,20 @@ export class AiPlannerService {
         await tx.planner_images.createMany({ data: imageRows });
       }
     });
+  }
+
+  private async assertJobFence(
+    tx: Pick<PrismaService, '$queryRaw'>,
+    job?: PlannerJobContext,
+  ) {
+    if (!job) return;
+    const rows = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM planner_jobs WHERE id = ${job.id} AND lease_token = ${job.token} AND status IN ('RUNNING', 'UNCERTAIN') FOR UPDATE`;
+    if (!rows.length)
+      throw new ConflictException(
+        'Planner job was closed or superseded; late output was not published',
+      );
   }
 
   private async currentStorageKeys(

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule as NestConfigModule } from '@nestjs/config';
 import {
   appConfig,
+  plannerJobsConfig,
   diarch360Config,
   databaseConfig,
   envFilePath,
@@ -20,6 +21,7 @@ import { validationSchema } from './validation.schema';
       envFilePath,
       load: [
         appConfig,
+        plannerJobsConfig,
         diarch360Config,
         databaseConfig,
         openaiConfig,

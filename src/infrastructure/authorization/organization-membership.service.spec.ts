@@ -1,3 +1,4 @@
+import type { WorkosService } from '../workos/workos.service';
 import { OrganizationMembershipService } from './organization-membership.service';
 
 function buildService(memberships: { status: string }[]) {
@@ -89,5 +90,54 @@ describe('OrganizationMembershipService.listActiveMembers', () => {
       'user_1',
       'user_4',
     ]);
+  });
+});
+
+describe('async organization authority', () => {
+  const list = jest.fn();
+  const role = jest.fn();
+  const service = new OrganizationMembershipService({
+    userManagement: { listOrganizationMemberships: list },
+    authorization: { getOrganizationRole: role },
+  } as unknown as WorkosService);
+  beforeEach(() => {
+    jest.resetAllMocks();
+  });
+  it('uses actual permissions of active custom roles and deduplicates slugs', async () => {
+    list.mockResolvedValue({
+      data: [
+        {
+          status: 'active',
+          role: { slug: 'custom' },
+          roles: [{ slug: 'custom' }, { slug: 'extra' }],
+        },
+        { status: 'inactive', role: { slug: 'admin' } },
+      ],
+    });
+    role.mockImplementation((_org: string, slug: string) =>
+      Promise.resolve({
+        permissions: slug === 'custom' ? ['project:create'] : [],
+      }),
+    );
+    await expect(
+      service.hasPermission('user', 'org', 'project:create'),
+    ).resolves.toBe(true);
+    expect(role.mock.calls).toEqual([
+      ['org', 'custom'],
+      ['org', 'extra'],
+    ]);
+  });
+  it('rejects revoked memberships and lets lookup outages surface before paid work', async () => {
+    list.mockResolvedValue({
+      data: [{ status: 'inactive', role: { slug: 'admin' } }],
+    });
+    await expect(
+      service.hasPermission('user', 'org', 'project:create'),
+    ).resolves.toBe(false);
+    expect(role).not.toHaveBeenCalled();
+    list.mockRejectedValueOnce(new Error('lookup unavailable'));
+    await expect(
+      service.hasPermission('user', 'org', 'project:create'),
+    ).rejects.toThrow('lookup unavailable');
   });
 });

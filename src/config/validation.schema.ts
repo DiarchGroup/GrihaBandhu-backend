@@ -26,6 +26,7 @@ export const validationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid('development', 'production', 'test')
     .default('development'),
+  PLANNER_JOB_WORKER_ENABLED: Joi.boolean().default(true),
   PORT: Joi.number().port().default(3000),
   FRONTEND_URLS: Joi.string().allow('').default('http://localhost:3001'),
 

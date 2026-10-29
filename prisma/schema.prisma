@@ -403,6 +403,7 @@ model planner_messages {
 }
 
 model planner_sessions {
+  last_job_id String?
   id               String           @id
   project_id       String
   preferences_json String
@@ -421,6 +422,7 @@ model planner_sessions {
 // imageId -> planner_sessions.project_id -> ProjectAccessResolver, which reuses
 // the existing scope helper instead of a denormalized column that can drift.
 model planner_images {
+  job_id String?
   id               String           @id
   session_id       String
   floor            String
@@ -450,6 +452,8 @@ model project_team {
 }
 
 model projects {
+  project_documents project_documents[]
+  planner_jobs planner_jobs[]
   id                 String               @id
   organization_id    String
   customer_name      String
@@ -505,6 +509,8 @@ model projects {
 }
 
 model organizations {
+  project_documents project_documents[]
+  planner_jobs planner_jobs[]
   id         String       @id
   name       String
   // Supplier's registered state for GST intra-/inter-state determination
@@ -739,6 +745,10 @@ model platform_admins {
 }
 
 model users {
+  in_app_notifications Boolean @default(true)
+  analytics_enabled Boolean @default(true)
+  user_notifications user_notifications[]
+  planner_jobs planner_jobs[]
   id         String   @id
   email      String   @unique
   name       String?
@@ -842,4 +852,82 @@ model otp_verifications {
   users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([user_id, phone, purpose])
+}
+
+model project_documents {
+  id String @id
+  organization_id String
+  project_id String
+  group_id String
+  version Int
+  supersedes_id String?
+  request_key String
+  content_hash String
+  title String
+  filename String
+  content_type String
+  bytes Int
+  storage_key String
+  status String @default("Pending")
+  created_by String
+  review_note String?
+  reviewed_by String?
+  reviewed_at DateTime?
+  created_at DateTime @default(now())
+  projects projects @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  organizations organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  @@unique([project_id, request_key])
+  @@unique([group_id, version])
+  @@index([organization_id, project_id, created_at])
+}
+
+model user_notifications {
+  id String @id
+  user_id String
+  event_key String
+  category String
+  title String
+  body String
+  resource_path String
+  read_at DateTime?
+  created_at DateTime @default(now())
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  @@unique([user_id, event_key])
+  @@index([user_id, created_at])
+}
+
+model planner_jobs {
+  id String @id
+  organization_id String
+  project_id String
+  user_id String
+  request_key String
+  input_hash String
+  kind String
+  session_id String
+  payload_json Json
+  status String @default("QUEUED")
+  lease_token String?
+  lease_expires_at DateTime?
+  attempts Int @default(0)
+  result_json Json?
+  error_code String?
+  created_at DateTime @default(now())
+  started_at DateTime?
+  finished_at DateTime?
+  projects projects @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  organizations organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  users users @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  @@unique([project_id, user_id, request_key])
+  @@index([status, created_at])
+  @@index([project_id, user_id, created_at])
+}
+
+model request_rate_limits {
+  key_hash      String    @id
+  total_hits    Int
+  expires_at    DateTime  @db.Timestamptz(6)
+  blocked_until DateTime? @db.Timestamptz(6)
+
+  @@index([expires_at])
 }

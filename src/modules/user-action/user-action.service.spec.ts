@@ -1,6 +1,33 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { EffectiveAccessResolver } from '../../infrastructure/authorization/effective-access-resolver.service';
 import { UserActionService } from './user-action.service';
+
+function makeService(overrides: Record<string, unknown>) {
+  const prisma = {
+    users: {
+      findUnique: jest.fn().mockResolvedValue({ analytics_enabled: true }),
+    },
+    $queryRaw: jest.fn(),
+    ...overrides,
+  };
+  const transactional = {
+    ...prisma,
+    $transaction: (work: (tx: unknown) => unknown) => work(prisma),
+  };
+  return new UserActionService(
+    transactional as unknown as PrismaService,
+    {
+      getAccessibleProject: jest
+        .fn()
+        .mockResolvedValue({ organization_id: 'org_123' }),
+    } as unknown as ProjectAccessResolver,
+    {
+      hasProjectPermission: jest.fn().mockResolvedValue(true),
+    } as unknown as EffectiveAccessResolver,
+  );
+}
 
 describe('UserActionService', () => {
   const currentUser = {
@@ -35,7 +62,7 @@ describe('UserActionService', () => {
       created_at: new Date('2026-01-01T00:00:00Z'),
     });
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: {
         create,
         update: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
@@ -44,7 +71,7 @@ describe('UserActionService', () => {
         updateMany: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
       },
       user_activity_events: { create: createEvent },
-    } as unknown as PrismaService);
+    });
 
     const result = await service.startSession(currentUser, {
       pagePath: '/projects',
@@ -101,10 +128,10 @@ describe('UserActionService', () => {
       created_at: new Date('2026-01-01T00:01:00Z'),
     });
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: { findUnique, update },
       user_activity_events: { create: createEvent },
-    } as unknown as PrismaService);
+    });
 
     await service.updateSessionActivity(currentUser, {
       sessionId: 'sess_1',
@@ -135,12 +162,12 @@ describe('UserActionService', () => {
       user_id: 'other_user',
     });
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: { findUnique },
       user_activity_events: {
         create: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
       },
-    } as unknown as PrismaService);
+    });
 
     await expect(
       service.updateSessionActivity(currentUser, {
@@ -180,7 +207,7 @@ describe('UserActionService', () => {
     >;
     activityCount.mockResolvedValue(9);
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: {
         findFirst: findFirstSession,
         count: sessionCount,
@@ -189,7 +216,7 @@ describe('UserActionService', () => {
         findFirst: activityFindFirst,
         count: activityCount,
       },
-    } as unknown as PrismaService);
+    });
 
     const summary = await service.getCurrentUserSummary(currentUser);
 
@@ -203,7 +230,7 @@ describe('UserActionService', () => {
     const findUnique = jest.fn() as jest.MockedFunction<() => Promise<unknown>>;
     findUnique.mockResolvedValue(null);
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: {
         findUnique,
         findFirst: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
@@ -211,7 +238,7 @@ describe('UserActionService', () => {
       user_activity_events: {
         create: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
       },
-    } as unknown as PrismaService);
+    });
 
     await expect(
       service.updateSessionActivity(currentUser, {

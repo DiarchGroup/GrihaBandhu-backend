@@ -176,3 +176,7 @@ export const diarch360Config = registerAs('diarch360', () => ({
     .split(',')
     .filter(Boolean),
 }));
+
+export const plannerJobsConfig = registerAs('plannerJobs', () => ({
+  workerEnabled: process.env.PLANNER_JOB_WORKER_ENABLED !== 'false',
+}));

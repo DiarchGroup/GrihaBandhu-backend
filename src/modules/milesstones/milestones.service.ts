@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 
 import { milestones } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
@@ -55,28 +59,47 @@ export class MilestonesService {
       scope,
     );
 
-    const created = await this.prisma.milestones.create({
-      data: {
-        id: `milestone_${randomUUID()}`,
-        project_id: projectId,
-        title: dto.title,
-        date_label: dto.date_label,
-        status: dto.status,
-        sort_order: dto.sort_order,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const id = `milestone_${dto.requestKey ?? randomUUID()}`;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))::text`;
+      const prior = await tx.milestones.findUnique({ where: { id } });
+      if (prior) {
+        if (
+          prior.project_id !== projectId ||
+          prior.title !== dto.title ||
+          prior.date_label !== dto.date_label ||
+          prior.status !== dto.status ||
+          prior.sort_order !== dto.sort_order
+        )
+          throw new ConflictException(
+            'This milestone request key has already been used',
+          );
+        return prior;
+      }
+      const created = await tx.milestones.create({
+        data: {
+          id,
+          project_id: projectId,
+          title: dto.title,
+          date_label: dto.date_label,
+          status: dto.status,
+          sort_order: dto.sort_order,
+        },
+      });
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'milestone.create',
+          resourceType: 'milestones',
+          resourceId: id,
+          afterJson: created,
+        },
+        tx,
+      );
+      return created;
     });
-
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'milestone.create',
-      resourceType: 'milestones',
-      resourceId: created.id,
-      afterJson: created,
-    });
-
-    return created;
   }
 
   async update(
@@ -90,41 +113,33 @@ export class MilestonesService {
       projectId,
       scope,
     );
-
-    const before = await this.getOwnedOrThrow(projectId, milestoneId);
-
-    const updated = await this.prisma.milestones.update({
-      where: {
-        id: before.id,
-      },
-      data: {
-        ...(dto.title !== undefined && {
-          title: dto.title,
-        }),
-        ...(dto.date_label !== undefined && {
-          date_label: dto.date_label,
-        }),
-        ...(dto.status !== undefined && {
-          status: dto.status,
-        }),
-        ...(dto.sort_order !== undefined && {
-          sort_order: dto.sort_order,
-        }),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${milestoneId}))::text`;
+      const before = await tx.milestones.findFirst({
+        where: { id: milestoneId, project_id: projectId },
+      });
+      if (!before) throw new NotFoundException('Milestone not found');
+      const { title, date_label, status, sort_order } = dto;
+      const updated = await tx.milestones.update({
+        where: { id: milestoneId, project_id: projectId },
+        data: { title, date_label, status, sort_order },
+      });
+      if (JSON.stringify(before) !== JSON.stringify(updated))
+        await this.auditLogService.record(
+          {
+            actorUserId,
+            organizationId: project.organization_id,
+            projectId,
+            action: 'milestone.update',
+            resourceType: 'milestones',
+            resourceId: milestoneId,
+            beforeJson: before,
+            afterJson: updated,
+          },
+          tx,
+        );
+      return updated;
     });
-
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'milestone.update',
-      resourceType: 'milestones',
-      resourceId: updated.id,
-      beforeJson: before,
-      afterJson: updated,
-    });
-
-    return updated;
   }
 
   async remove(
@@ -137,26 +152,29 @@ export class MilestonesService {
       projectId,
       scope,
     );
-
-    const before = await this.getOwnedOrThrow(projectId, milestoneId);
-
-    const removed = await this.prisma.milestones.delete({
-      where: {
-        id: before.id,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${milestoneId}))::text`;
+      const before = await tx.milestones.findFirst({
+        where: { id: milestoneId, project_id: projectId },
+      });
+      if (!before) throw new NotFoundException('Milestone not found');
+      const removed = await tx.milestones.delete({
+        where: { id: milestoneId, project_id: projectId },
+      });
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'milestone.delete',
+          resourceType: 'milestones',
+          resourceId: milestoneId,
+          beforeJson: before,
+        },
+        tx,
+      );
+      return removed;
     });
-
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'milestone.delete',
-      resourceType: 'milestones',
-      resourceId: removed.id,
-      beforeJson: before,
-    });
-
-    return removed;
   }
 
   private async getOwnedOrThrow(

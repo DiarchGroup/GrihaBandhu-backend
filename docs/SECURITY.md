@@ -55,3 +55,7 @@ delivery where relevant. Run `pnpm verify` before handoff.
 ## Construction enquiry integration
 
 See [the intake contract](product-specs/contact-crm-intake.md). Public captures cannot choose tenant or owner. CRM credentials remain server-only; availability responses expose no configuration. Intake and sync routes remain platform-admin-only. Sales state belongs to the CRM, not client-supplied input.
+
+## Persisted workflows and privacy
+
+See [the workflow contract](product-specs/persisted-workflows.md). Private document downloads use signature-validated uploads and scoped attachments; in-app inbox/export/preferences are caller-only. Optional tracking enforces persisted opt-out and caller-validated project/organization attribution. Shared PostgreSQL rate counters fail closed and retain no raw request keys. Async planner workers revalidate current authority before provider calls and fence late writes.
