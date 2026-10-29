@@ -24,3 +24,5 @@ module or route area is added, removed, or changes maturity.
 The [public enquiry and CRM handoff contract](contact-crm-intake.md) documents anonymous capture, platform-admin intake and the disabled-by-default Diarch360 adapter.
 
 - [Design revision requests and review](design-revisions.md): homeowner requests, staff feedback and included quota.
+
+- [Registered state and shared GST management](recorded-project-tools.md): atomic state/audit changes, serialized immediate rates and safe retries.

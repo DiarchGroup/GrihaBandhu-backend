@@ -11,3 +11,5 @@
 
 Add active plans here using `YYYY-MM-DD-short-name.md` and the parent
 [template](../TEMPLATE.md).
+
+- [2026-10-29 feature audit and completion](2026-10-29-feature-completion.md): verified existing-contract fixes and the remaining capability map.

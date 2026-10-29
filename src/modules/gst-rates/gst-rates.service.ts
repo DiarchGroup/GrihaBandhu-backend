@@ -45,26 +45,40 @@ export class GstRatesService {
     dto: CreateGstRateDto,
     actorUserId?: string,
   ): Promise<gst_rates> {
-    const now = new Date();
-    await this.prisma.gst_rates.updateMany({
-      where: { hsn_sac_code: dto.hsnSacCode, effective_to: null },
-      data: { effective_to: now },
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize writes for this shared code, including the first-ever entry.
+      // Closing history and inserting its replacement must commit together.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`gst-rate:${dto.hsnSacCode}`}))::text`;
+      const current = await tx.gst_rates.findFirst({
+        where: { hsn_sac_code: dto.hsnSacCode, effective_to: null },
+      });
+      // A repeated/lost-response submission of the current rate is a no-op,
+      // not a second history entry or audit event.
+      if (current?.rate_percent === dto.ratePercent) return current;
+      const now = new Date();
+      await tx.gst_rates.updateMany({
+        where: { hsn_sac_code: dto.hsnSacCode, effective_to: null },
+        data: { effective_to: now },
+      });
+      const created = await tx.gst_rates.create({
+        data: {
+          id: `gst_rate_${randomUUID()}`,
+          hsn_sac_code: dto.hsnSacCode,
+          rate_percent: dto.ratePercent,
+          effective_from: now,
+        },
+      });
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          action: 'gst_rate.create',
+          resourceType: 'gst_rates',
+          resourceId: created.id,
+          afterJson: created,
+        },
+        tx,
+      );
+      return created;
     });
-    const created = await this.prisma.gst_rates.create({
-      data: {
-        id: `gst_rate_${randomUUID()}`,
-        hsn_sac_code: dto.hsnSacCode,
-        rate_percent: dto.ratePercent,
-        effective_from: now,
-      },
-    });
-    await this.auditLogService.record({
-      actorUserId,
-      action: 'gst_rate.create',
-      resourceType: 'gst_rates',
-      resourceId: created.id,
-      afterJson: created,
-    });
-    return created;
   }
 }

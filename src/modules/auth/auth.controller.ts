@@ -40,7 +40,11 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  @ApiOperation({ summary: 'Register a new account' })
+  @ApiOperation({
+    summary:
+      'Unsupported direct registration (501); use GET /auth/login for hosted AuthKit registration',
+    deprecated: true,
+  })
   register(@Body() registerDto: RegisterDto) {
     return this.authService.register(registerDto);
   }
