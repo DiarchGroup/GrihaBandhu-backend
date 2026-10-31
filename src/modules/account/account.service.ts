@@ -1,10 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Response } from 'express';
+import { Readable } from 'node:stream';
+import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { privacySafeSignal } from '../../infrastructure/diagnostics/diagnostics';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 export type AccountPreferences = {
   inAppNotifications?: boolean;
   analyticsEnabled?: boolean;
 };
+export const ACCOUNT_EXPORT_PAGE_SIZE = 200;
+
 @Injectable()
 export class AccountService {
   constructor(
@@ -84,61 +89,160 @@ export class AccountService {
       return { deletedEvents: events.count, deletedSessions: sessions.count };
     });
   }
-  async exportData(userId: string) {
-    // Export only the caller's account data. No tenant roster, project documents,
-    // financial rows, prompts belonging to others or authentication secrets.
-    const [profile, notifications, sessions, activity] = await Promise.all([
-      this.prisma.users.findUnique({
-        where: { id: userId },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          phone: true,
-          created_at: true,
-          skip_landing_page: true,
-          in_app_notifications: true,
-          analytics_enabled: true,
-        },
-      }),
-      this.prisma.user_notifications.findMany({
-        where: { user_id: userId },
-        orderBy: { created_at: 'asc' },
-      }),
-      this.prisma.user_sessions.findMany({
-        where: { user_id: userId },
-        select: {
-          id: true,
-          session_started_at: true,
-          session_ended_at: true,
-          last_activity_at: true,
-          last_page: true,
-        },
-        orderBy: { created_at: 'asc' },
-      }),
-      this.prisma.user_activity_events.findMany({
-        where: { user_id: userId },
-        select: {
-          id: true,
-          event_type: true,
-          page_path: true,
-          module_name: true,
-          feature_name: true,
-          action_name: true,
-          created_at: true,
-        },
-        orderBy: { created_at: 'asc' },
-      }),
-    ]);
+  async exportData(userId: string): Promise<StreamableFile> {
+    const cutoff = new Date();
+    // Validate the caller before starting the response. Never materialize an
+    // entire account history or include authentication/shared project records.
+    const profile = await this.prisma.users.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        created_at: true,
+        skip_landing_page: true,
+        in_app_notifications: true,
+        analytics_enabled: true,
+      },
+    });
     if (!profile) throw new NotFoundException('Account not found');
-    return {
-      exportedAt: new Date().toISOString(),
-      scope:
-        'Own account, preferences, notifications and optional activity. Shared project files, authored work, financial and audit records are excluded.',
-      profile,
-      notifications,
-      sessions,
-      activity,
+    let failed = false;
+    let complete = false;
+    const reportFailure = () => {
+      if (failed) return;
+      failed = true;
+      privacySafeSignal('account_export_failed', {});
     };
+    const stream = Readable.from(
+      this.exportChunks(userId, cutoff, profile, reportFailure),
+      {
+        objectMode: false,
+        highWaterMark: 16 * 1024,
+      },
+    );
+    stream.once('end', () => {
+      complete = true;
+    });
+    stream.once('close', () => {
+      if (!complete && !failed)
+        privacySafeSignal('account_export_cancelled', {});
+    });
+    return new StreamableFile(stream, {
+      type: 'application/json; charset=utf-8',
+    })
+      .setErrorHandler((_error, response) => {
+        // An incomplete download must fail at the transport boundary instead
+        // of ending a truncated JSON document with an apparent success.
+        (response as unknown as Pick<Response, 'destroy'>).destroy();
+      })
+      .setErrorLogger(reportFailure);
+  }
+
+  private async *exportChunks(
+    userId: string,
+    cutoff: Date,
+    profile: object,
+    reportFailure: () => void,
+  ) {
+    try {
+      yield JSON.stringify({
+        exportedAt: cutoff.toISOString(),
+        scope:
+          'Own account, preferences, notifications, optional activity and erasure-review requests. Shared project files, authored work, financial and audit records are excluded.',
+        consistency:
+          'History includes records created by the export start time. Changes or deletions during the download may be reflected; this is not a transaction snapshot.',
+        profile,
+      }).slice(0, -1);
+      for (const collection of [
+        'notifications',
+        'sessions',
+        'activity',
+        'erasureRequests',
+      ] as const) {
+        yield `,"${collection}":[`;
+        let after: string | undefined;
+        let first = true;
+        for (;;) {
+          const where = {
+            user_id: userId,
+            created_at: { lte: cutoff },
+            ...(after ? { id: { gt: after } } : {}),
+          };
+          const pageOptions = {
+            where,
+            orderBy: { id: 'asc' as const },
+            take: ACCOUNT_EXPORT_PAGE_SIZE,
+          };
+          const rows =
+            collection === 'notifications'
+              ? await this.prisma.user_notifications.findMany({
+                  ...pageOptions,
+                  select: {
+                    id: true,
+                    created_at: true,
+                    category: true,
+                    title: true,
+                    body: true,
+                    resource_path: true,
+                    read_at: true,
+                  },
+                })
+              : collection === 'sessions'
+                ? await this.prisma.user_sessions.findMany({
+                    ...pageOptions,
+                    select: {
+                      id: true,
+                      created_at: true,
+                      session_started_at: true,
+                      session_ended_at: true,
+                      last_activity_at: true,
+                      last_page: true,
+                    },
+                  })
+                : collection === 'activity'
+                  ? await this.prisma.user_activity_events.findMany({
+                      ...pageOptions,
+                      select: {
+                        id: true,
+                        created_at: true,
+                        event_type: true,
+                        page_path: true,
+                        module_name: true,
+                        feature_name: true,
+                        action_name: true,
+                      },
+                    })
+                  : await this.prisma.account_erasure_requests.findMany({
+                      ...pageOptions,
+                      select: {
+                        id: true,
+                        created_at: true,
+                        updated_at: true,
+                        status: true,
+                        reason: true,
+                        revision: true,
+                        reviewed_at: true,
+                        review_note: true,
+                      },
+                    });
+          for (const row of rows) {
+            yield `${first ? '' : ','}${JSON.stringify(row)}`;
+            first = false;
+          }
+          if (rows.length < ACCOUNT_EXPORT_PAGE_SIZE) break;
+          const last = rows[rows.length - 1];
+          after = last.id;
+        }
+        yield ']';
+      }
+      // Consumers can distinguish a complete export from any partial file.
+      yield `,"completedAt":${JSON.stringify(new Date().toISOString())},"complete":true}`;
+    } catch {
+      reportFailure();
+      throw new Error(
+        'Account export could not complete. Please download it again.',
+      );
+    }
   }
 }

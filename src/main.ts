@@ -4,7 +4,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { ConsoleLogger, RequestMethod } from '@nestjs/common';
 import { findRedirectUriOriginMismatch } from './modules/auth/auth-mode';
-import morgan from 'morgan';
+import { requestDiagnostics } from './infrastructure/diagnostics/request-diagnostics.middleware';
 import helmet from 'helmet';
 import compression from 'compression';
 
@@ -16,7 +16,7 @@ async function bootstrap() {
     }),
   });
   const logger = new ConsoleLogger('Bootstrap');
-  app.use(morgan('dev'));
+  app.use(requestDiagnostics);
 
   // CSP is disabled for now: a default strict policy would block the
   // still-public Swagger UI at /api/docs. Tighten this once the real
@@ -51,6 +51,7 @@ async function bootstrap() {
   app.enableCors({
     origin: configService.get<string[]>('app.frontendUrls', []),
     credentials: true,
+    exposedHeaders: ['X-Request-ID'],
   });
 
   const swaggerConfig = new DocumentBuilder()

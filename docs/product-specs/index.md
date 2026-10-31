@@ -28,3 +28,6 @@ The [public enquiry and CRM handoff contract](contact-crm-intake.md) documents a
 - [Registered state and shared GST management](recorded-project-tools.md): atomic state/audit changes, serialized immediate rates and safe retries.
 
 - [Persisted project workflows and account controls](persisted-workflows.md): immutable documents, private in-app inbox, scoped privacy controls, durable planner jobs and shared request limits.
+
+- [Remaining project and internal operations workflows](remaining-workflows.md): consultation/proposals, franchise triage, contractor planning, package drafts, privacy, diagnostics and recovery.
+- [Account controls and erasure review](account-controls.md): complete bounded exports, tracking preferences, private caches and requests without deletion claims.

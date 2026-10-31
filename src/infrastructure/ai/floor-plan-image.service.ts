@@ -1,8 +1,5 @@
-import {
-  Injectable,
-  Logger,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { privacySafeSignal } from '../diagnostics/diagnostics';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import OpenAI, { toFile } from 'openai';
 import {
@@ -13,21 +10,10 @@ import {
 
 const TIMEOUT_MS = 90_000;
 
-// Retries are load-bearing, not padding. Do not set this to 0.
-//
-// The observed failure is not a timeout — it is a fast `520 status code (no
-// body)` from the image API's edge, ~24s in, on one call out of a concurrent
-// handful. The SDK retries >=500, 429, 408 and 409 with backoff and honours
-// Retry-After, so with retries on, that floor draws on attempt two; with them
-// off it is silently dropped and the customer gets a two-storey plan with one
-// drawing. Reasoning that "a call that times out at 90s will not succeed on
-// attempt two" was true of timeouts and wrong about the errors that actually
-// happen.
-//
-// This does mean a pathological drawing can occupy 3 × TIMEOUT_MS. The bound on
-// a generate is the caller's request timeout, not arithmetic here — and a floor
-// lost to it is now listed in the plan's `floors` and redrawable on its own.
-const MAX_RETRIES = 2;
+// A timeout or bodyless gateway error does not prove an image request was never
+// processed. Durable jobs expose uncertain work for explicit user recovery, so
+// neither the SDK nor an overlay fallback may silently start a second paid call.
+const MAX_RETRIES = 0;
 
 // Exported for the test that guards MAX_RETRIES: asserting on the constructed
 // client would mean mocking the openai module, and a require()-style import is
@@ -67,7 +53,6 @@ export function pickSize(
 // Thin, injectable wrapper over the OpenAI image API. One drawing per call.
 @Injectable()
 export class FloorPlanImageService {
-  private readonly logger = new Logger(FloorPlanImageService.name);
   private client: OpenAI | null = null;
 
   constructor(private readonly config: ConfigService) {}
@@ -90,9 +75,7 @@ export class FloorPlanImageService {
     const prompt = buildPrompt({ ...input, fromReference: false });
     const size = pickSize(input.plotWidth, input.plotDepth);
 
-    this.logger.log(
-      `generate model=${model} size=${size} floor="${input.floorLabel}" type=${input.drawingType}`,
-    );
+    privacySafeSignal('planner_image_request', { operation: 'image_generate' });
 
     const response = await ai.images.generate({
       model,
@@ -106,8 +89,8 @@ export class FloorPlanImageService {
 
   /**
    * Overlay drawings (electrical / plumbing / vastu) from a base floor-plan
-   * PNG so walls and room layout stay aligned. Falls back to text generate if
-   * the edit path fails (content filter, unsupported size, etc.).
+   * PNG so walls and room layout stay aligned. Failed edits remain uncertain;
+   * a second provider request requires an explicit user recovery action.
    */
   async generateAligned(
     input: FloorPlanRequest,
@@ -123,11 +106,13 @@ export class FloorPlanImageService {
 
     try {
       return await this.editFromReference(baseImageBase64, input);
-    } catch (err) {
-      this.logger.warn(
-        `editFromReference failed for ${input.floorLabel}/${input.drawingType}: ${String(err)}; falling back to text generate`,
+    } catch {
+      privacySafeSignal('planner_image_edit_uncertain', {
+        reason: 'provider_outcome_uncertain',
+      });
+      throw new ServiceUnavailableException(
+        'Could not confirm the aligned drawing. Check saved work before starting another request.',
       );
-      return this.generate(input);
     }
   }
 
@@ -141,9 +126,7 @@ export class FloorPlanImageService {
     const prompt = buildPrompt({ ...input, fromReference: true });
     const size = pickSize(input.plotWidth, input.plotDepth);
 
-    this.logger.log(
-      `edit model=${model} size=${size} floor="${input.floorLabel}" type=${input.drawingType} (from reference)`,
-    );
+    privacySafeSignal('planner_image_request', { operation: 'image_edit' });
 
     const image = await toFile(
       Buffer.from(baseImageBase64, 'base64'),

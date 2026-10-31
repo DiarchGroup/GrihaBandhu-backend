@@ -1,3 +1,4 @@
+import { privacySafeSignal } from '../diagnostics/diagnostics';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
 import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -6,7 +7,6 @@ import type { Readable } from 'node:stream';
 import {
   BadRequestException,
   Injectable,
-  Logger,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
@@ -19,7 +19,6 @@ const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9/_.-]*$/;
 
 @Injectable()
 export class LocalDiskStorage implements ObjectStorage, OnModuleInit {
-  private readonly logger = new Logger(LocalDiskStorage.name);
   private readonly root: string;
   private readonly isProduction: boolean;
 
@@ -35,15 +34,14 @@ export class LocalDiskStorage implements ObjectStorage, OnModuleInit {
     try {
       await mkdir(this.root, { recursive: true });
       await access(this.root, fsConstants.W_OK);
-    } catch (error) {
-      this.logger.error(
-        `Storage root ${this.root} is not writable — drawing generation will fail: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      privacySafeSignal('storage_readiness_failed', {
+        driver: 'local',
+        operation: 'write_access',
+      });
     }
 
-    // Until an S3 driver exists this directory IS the durable store, so a
+    // Local disk is instance-specific; a
     // checkout-relative root means every stored drawing is lost on the next
     // re-provision or fresh clone, and cannot be shared once there is more
     // than one instance. Logged rather than fatal: the app works fine today,
@@ -53,11 +51,10 @@ export class LocalDiskStorage implements ObjectStorage, OnModuleInit {
       this.isProduction &&
       !path.relative(process.cwd(), this.root).startsWith('..')
     ) {
-      this.logger.error(
-        `Storage root ${this.root} is inside the working directory (${process.cwd()}). ` +
-          'Stored drawings will not survive a re-provision or fresh clone. Set ' +
-          'STORAGE_LOCAL_ROOT to an absolute path outside the deployed checkout.',
-      );
+      privacySafeSignal('storage_configuration_warning', {
+        driver: 'local',
+        reason: 'checkout_relative_root',
+      });
     }
   }
 

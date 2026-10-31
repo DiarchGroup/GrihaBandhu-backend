@@ -20,6 +20,8 @@ describe('PaymentsService milestone management', () => {
   } as unknown as ProjectAccessResolver;
 
   function serviceWith(prisma: Partial<Record<string, unknown>>) {
+    prisma.$transaction ??= (run: (tx: unknown) => Promise<unknown>) =>
+      run(prisma);
     return new PaymentsService(
       prisma as unknown as PrismaService,
       accessResolver,

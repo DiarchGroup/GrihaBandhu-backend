@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { privacySafeSignal } from '../diagnostics/diagnostics';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChatOpenAI } from '@langchain/openai';
 import * as z from 'zod';
@@ -60,8 +61,6 @@ const PlanSchema = z.object({
 // overlays are edited from a base floor plan so electrical matches the walls.
 @Injectable()
 export class LangchainAiProvider implements AiProvider {
-  private readonly logger = new Logger(LangchainAiProvider.name);
-
   constructor(
     private readonly config: ConfigService,
     private readonly imageService: FloorPlanImageService,
@@ -77,7 +76,7 @@ export class LangchainAiProvider implements AiProvider {
       model: this.config.getOrThrow<string>('openai.chatModel'),
       temperature: 0.3,
       timeout: NARRATIVE_TIMEOUT_MS,
-      maxRetries: 1,
+      maxRetries: 0,
     });
   }
 
@@ -194,22 +193,17 @@ export class LangchainAiProvider implements AiProvider {
           : JSON.stringify(reply.content);
       const json = extractJson(text);
       return PlanSchema.parse(json);
-    } catch (err) {
-      this.logger.error(`plan narrative failed: ${String(err)}`);
+    } catch {
+      privacySafeSignal('planner_narrative_unavailable', {
+        reason: 'provider_or_response_unavailable',
+      });
       return {
         summary: `A ${preferences.bhk} concept across ${floors.length} floor(s) on a ${spec.plotWidth}×${spec.plotDepth} ${spec.unit} plot.`,
-        extraInfo: preferences.specials.length
-          ? `Special rooms placed once: ${preferences.specials.join(', ')}.`
-          : '',
+        extraInfo: `Narrative generation was unavailable; this summary uses the saved layout inputs.${preferences.specials.length ? ` Special rooms placed once: ${preferences.specials.join(', ')}.` : ''}`,
         estimatedCost: preferences.budget
-          ? `Around ${preferences.budget} (indicative)`
-          : 'Estimate pending architect review',
-        vastuScore:
-          preferences.vastu === 'strict'
-            ? '9/10'
-            : preferences.vastu === 'not required'
-              ? 'N/A'
-              : '8/10',
+          ? `User budget: ${preferences.budget}. No cost estimate was generated.`
+          : 'No cost estimate was generated.',
+        vastuScore: 'Not assessed',
         nextStep: 'Review drawings with an architect before civil work.',
       };
     }

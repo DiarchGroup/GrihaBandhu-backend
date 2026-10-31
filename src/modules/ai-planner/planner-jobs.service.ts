@@ -1,3 +1,4 @@
+import { privacySafeSignal } from '../../infrastructure/diagnostics/diagnostics';
 import { OrganizationMembershipService } from '../../infrastructure/authorization/organization-membership.service';
 import { ProjectRoleResolver } from '../../infrastructure/authorization/project-role-resolver.service';
 import { PERMISSIONS } from '../../common/constants/permissions';
@@ -7,7 +8,6 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
@@ -34,6 +34,8 @@ function canonical(value: unknown): unknown {
   return value;
 }
 const LEASE_MS = 15 * 60_000;
+const UNFINISHED = ['QUEUED', 'RUNNING', 'UNCERTAIN'];
+const MAX_UNFINISHED = 5;
 export type PlannerJobContext = { id: string; token: string };
 const publicJob = (job: planner_jobs) => ({
   id: job.id,
@@ -49,7 +51,6 @@ const publicJob = (job: planner_jobs) => ({
 });
 @Injectable()
 export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(PlannerJobsService.name);
   private timer?: ReturnType<typeof setInterval>;
   private busy = false;
   private stopped = false;
@@ -67,9 +68,9 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
     if (this.config.get<boolean>('plannerJobs.workerEnabled', true)) {
       this.timer = setInterval(() => {
         void this.pollOnce().catch(() =>
-          this.logger.warn(
-            'Planner queue polling unavailable; persisted work retained',
-          ),
+          privacySafeSignal('planner_poll_unavailable', {
+            reason: 'persistence_unavailable',
+          }),
         );
       }, 2000);
       this.timer.unref();
@@ -114,9 +115,9 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
           where: {
             project_id: projectId,
             user_id: userId,
-            status: { in: ['QUEUED', 'RUNNING', 'UNCERTAIN'] },
+            status: { in: UNFINISHED },
           },
-        })) >= 5
+        })) >= MAX_UNFINISHED
       )
         throw new ConflictException(
           'Check or close existing planner jobs before starting more work',
@@ -132,7 +133,7 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
             where: {
               project_id: projectId,
               session_id: sessionId,
-              status: { in: ['QUEUED', 'RUNNING', 'UNCERTAIN'] },
+              status: { in: UNFINISHED },
             },
           })
         )
@@ -185,18 +186,34 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
   }
   async list(projectId: string, scope: ProjectAccessScope, userId: string) {
     const project = await this.access.getAccessibleProject(projectId, scope);
-    return (
-      await this.prisma.planner_jobs.findMany({
-        where: {
-          project_id: projectId,
-          organization_id: project.organization_id,
-          user_id: userId,
-        },
+    const where = {
+      project_id: projectId,
+      organization_id: project.organization_id,
+      user_id: userId,
+    };
+    // An old unfinished job must remain visible even after many newer jobs
+    // finish, because it still consumes the caller's bounded unfinished quota.
+    const [unfinished, recent] = await Promise.all([
+      this.prisma.planner_jobs.findMany({
+        where: { ...where, status: { in: UNFINISHED } },
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        take: MAX_UNFINISHED,
+      }),
+      this.prisma.planner_jobs.findMany({
+        where: { ...where, status: { notIn: UNFINISHED } },
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
         take: 20,
-      })
-    ).map(publicJob);
+      }),
+    ]);
+    // The two bounded reads can straddle a completion; prefer the terminal
+    // snapshot and never return duplicate IDs to the client.
+    return [
+      ...new Map(
+        [...unfinished, ...recent].map((row) => [row.id, row]),
+      ).values(),
+    ].map(publicJob);
   }
+
   async get(
     projectId: string,
     id: string,
@@ -204,7 +221,7 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
     userId: string,
   ) {
     const project = await this.access.getAccessibleProject(projectId, scope);
-    const row = await this.prisma.planner_jobs.findFirst({
+    let row = await this.prisma.planner_jobs.findFirst({
       where: {
         id,
         project_id: projectId,
@@ -213,6 +230,32 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!row) throw new NotFoundException('Planner job not found');
+    if (
+      row.status === 'RUNNING' &&
+      row.lease_expires_at &&
+      row.lease_expires_at < new Date()
+    ) {
+      // Recovery cannot depend on another worker being online. The token is
+      // retained to allow persisted output to reconcile, never to replay a call.
+      const expired = await this.prisma.planner_jobs.updateMany({
+        where: {
+          id,
+          project_id: projectId,
+          organization_id: project.organization_id,
+          user_id: userId,
+          status: 'RUNNING',
+          lease_expires_at: { lt: new Date() },
+        },
+        data: { status: 'UNCERTAIN', error_code: 'worker_interrupted' },
+      });
+      if (expired.count)
+        privacySafeSignal('planner_job_transition', {
+          status: 'UNCERTAIN',
+          reason: 'lease_expired',
+          count: expired.count,
+        });
+      row = await this.prisma.planner_jobs.findUniqueOrThrow({ where: { id } });
+    }
     if (['RUNNING', 'UNCERTAIN'].includes(row.status))
       await this.reconcile(row);
     return publicJob(
@@ -242,10 +285,19 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
           error_code: 'closed_by_owner',
         },
       });
-      if (!changed.count)
+      if (!changed.count) {
+        const existing = await tx.planner_jobs.findFirst({
+          where: { id, project_id: projectId, user_id: userId },
+        });
+        if (
+          existing?.status === 'CANCELLED' &&
+          existing.error_code === 'closed_by_owner'
+        )
+          return publicJob(existing);
         throw new ConflictException(
           'Only queued or uncertain work can be closed. Running provider work cannot be cancelled.',
         );
+      }
       await this.audit.record(
         {
           actorUserId: userId,
@@ -262,7 +314,7 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
     });
   }
   private async finish(row: planner_jobs, result: Prisma.InputJsonValue) {
-    await this.prisma.$transaction(async (tx) => {
+    const completed = await this.prisma.$transaction(async (tx) => {
       const changed = await tx.planner_jobs.updateMany({
         where: {
           id: row.id,
@@ -277,7 +329,7 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
           lease_expires_at: null,
         },
       });
-      if (!changed.count) return;
+      if (!changed.count) return false;
       await this.audit.record(
         {
           actorUserId: row.user_id,
@@ -300,7 +352,10 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
             : 'Your requested drawing is saved.',
         resourcePath: `/account-planner?project=${encodeURIComponent(row.project_id)}`,
       });
+      return true;
     });
+    if (completed)
+      privacySafeSignal('planner_job_transition', { status: 'SUCCEEDED' });
   }
   private async reconcile(row: planner_jobs) {
     const scope: ProjectAccessScope = {
@@ -352,10 +407,16 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
     if (this.busy || this.stopped) return;
     this.busy = true;
     try {
-      await this.prisma.planner_jobs.updateMany({
+      const expired = await this.prisma.planner_jobs.updateMany({
         where: { status: 'RUNNING', lease_expires_at: { lt: new Date() } },
         data: { status: 'UNCERTAIN', error_code: 'worker_interrupted' },
       });
+      if (expired.count)
+        privacySafeSignal('planner_job_transition', {
+          status: 'UNCERTAIN',
+          reason: 'lease_expired',
+          count: expired.count,
+        });
       const row = await this.prisma.$transaction(async (tx) => {
         const rows = await tx.$queryRaw<
           { id: string }[]
@@ -373,6 +434,12 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
         });
       });
       if (!row) return;
+      privacySafeSignal('planner_job_claimed', {
+        status: 'RUNNING',
+        kind: row.kind === 'GENERATE' ? 'GENERATE' : 'DRAWING',
+        queueAgeMs: Math.max(0, Date.now() - row.created_at.getTime()),
+        attempts: row.attempts,
+      });
       const heartbeat = setInterval(() => {
         void this.prisma.planner_jobs
           .updateMany({
@@ -383,7 +450,11 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
             },
             data: { lease_expires_at: new Date(Date.now() + LEASE_MS) },
           })
-          .catch(() => undefined);
+          .catch(() =>
+            privacySafeSignal('planner_heartbeat_unavailable', {
+              reason: 'persistence_unavailable',
+            }),
+          );
       }, 20_000);
       heartbeat.unref();
       try {
@@ -423,6 +494,10 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
               lease_expires_at: new Date(Date.now() + 30_000),
               error_code: 'authorization_unavailable',
             },
+          });
+          privacySafeSignal('planner_job_transition', {
+            status: 'QUEUED',
+            reason: 'authorization_unavailable',
           });
           return;
         }
@@ -472,6 +547,9 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
                 context,
               );
             } catch {
+              privacySafeSignal('planner_drawing_incomplete', {
+                reason: 'provider_or_persistence_uncertain',
+              });
               /* Saved text and any successful floors stay recoverable. */
             }
           }
@@ -495,7 +573,7 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
           error instanceof BadRequestException ||
           error instanceof NotFoundException ||
           error instanceof ForbiddenException;
-        await this.prisma.planner_jobs.updateMany({
+        const changed = await this.prisma.planner_jobs.updateMany({
           where: {
             id: row.id,
             status: 'RUNNING',
@@ -510,6 +588,14 @@ export class PlannerJobsService implements OnModuleInit, OnModuleDestroy {
             lease_expires_at: null,
           },
         });
+        if (changed.count)
+          privacySafeSignal('planner_job_transition', {
+            status: knownFailure ? 'FAILED' : 'UNCERTAIN',
+            reason: knownFailure
+              ? 'invalid_or_unavailable_input'
+              : 'provider_or_persistence_uncertain',
+            count: changed.count,
+          });
       } finally {
         clearInterval(heartbeat);
       }

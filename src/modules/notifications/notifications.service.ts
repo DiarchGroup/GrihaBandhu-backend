@@ -54,17 +54,8 @@ export class NotificationsService {
       throw new NotFoundException('Notification cursor not found');
     const [items, unread] = await Promise.all([
       this.prisma.user_notifications.findMany({
-        where: {
-          user_id: userId,
-          ...(cursor
-            ? {
-                OR: [
-                  { created_at: { lt: cursor.created_at } },
-                  { created_at: cursor.created_at, id: { lt: cursor.id } },
-                ],
-              }
-            : {}),
-        },
+        where: { user_id: userId },
+        ...(cursor ? { cursor: { id: cursor.id }, skip: 1 } : {}),
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
         take: 50,
       }),

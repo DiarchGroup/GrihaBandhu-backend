@@ -1,4 +1,13 @@
-import { Body, Controller, Delete, Get, Header, Patch } from '@nestjs/common';
+import type { Response } from 'express';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Patch,
+  Res,
+} from '@nestjs/common';
 import { ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsOptional } from 'class-validator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -37,10 +46,17 @@ export class AccountController {
     'attachment; filename="grihabandhu-account.json"',
   )
   @ApiOperation({
-    summary: 'Export only the authenticated caller’s account data as JSON',
+    summary:
+      'Stream all of the caller’s account data in bounded JSON pages; interrupted exports are incomplete',
   })
-  export(@CurrentUser() user: AuthenticatedUser) {
-    return this.service.exportData(user.id);
+  async export(
+    @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const file = await this.service.exportData(user.id);
+    if (response.destroyed) file.getStream().destroy();
+    else response.once('close', () => file.getStream().destroy());
+    return file;
   }
   @Delete('activity')
   @ApiOperation({

@@ -86,13 +86,11 @@ describe('floor-plan pure logic', () => {
   });
 });
 
-// A silently-dropped floor plan traced back to maxRetries: 0. The image API
-// returns a fast, bodyless 520 on one call out of a concurrent handful, and the
-// SDK's retry is the only thing that turns that back into a drawing. Setting it
-// to 0 looked reasonable and cost a floor per generate, so it is pinned here.
+// An uncertain paid request must not be replayed automatically. Missing floors
+// remain visible and explicitly recoverable through durable planner jobs.
 describe('clientOptions', () => {
-  it('enables retries, because a 520 is transient and costs a whole floor', () => {
-    expect(clientOptions('sk-test').maxRetries).toBeGreaterThan(0);
+  it('disables automatic paid-call retries when the first outcome may be uncertain', () => {
+    expect(clientOptions('sk-test').maxRetries).toBe(0);
   });
 
   it('still bounds a single attempt', () => {

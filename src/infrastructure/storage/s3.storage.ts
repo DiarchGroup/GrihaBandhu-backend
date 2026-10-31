@@ -1,5 +1,6 @@
+import { privacySafeSignal } from '../diagnostics/diagnostics';
 import { Readable } from 'node:stream';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import type { OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -14,7 +15,6 @@ import type { ObjectStorage, PutResult } from './object-storage.interface';
 
 @Injectable()
 export class S3Storage implements ObjectStorage, OnModuleInit {
-  private readonly logger = new Logger(S3Storage.name);
   private readonly bucket: string;
   private readonly client: NodeJsClient<S3Client>;
 
@@ -32,12 +32,11 @@ export class S3Storage implements ObjectStorage, OnModuleInit {
   async onModuleInit(): Promise<void> {
     try {
       await this.client.send(new HeadBucketCommand({ Bucket: this.bucket }));
-    } catch (error) {
-      this.logger.error(
-        `S3 bucket ${this.bucket} is not reachable — drawing generation will fail: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      privacySafeSignal('storage_readiness_failed', {
+        driver: 's3',
+        operation: 'head_bucket',
+      });
     }
   }
 
@@ -62,7 +61,7 @@ export class S3Storage implements ObjectStorage, OnModuleInit {
     }
 
     if (!(body instanceof Readable)) {
-      throw new Error(`S3 GetObject for ${key} did not return a Readable body`);
+      throw new Error('Stored file body is unavailable');
     }
     return body;
   }

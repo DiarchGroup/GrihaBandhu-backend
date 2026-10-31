@@ -1,3 +1,4 @@
+import type { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { Injectable } from '@nestjs/common';
 import { GstRatesService } from '../gst-rates/gst-rates.service';
 
@@ -28,13 +29,17 @@ export class GstCalculatorService {
   async computeTotals(
     lines: GstLineInput[],
     isIntraState: boolean,
+    client?: Pick<PrismaService, 'gst_rates'>,
   ): Promise<GstBreakdown> {
     let cgstInr = 0;
     let sgstInr = 0;
     let igstInr = 0;
 
     for (const line of lines) {
-      const ratePercent = await this.resolveRatePercent(line.hsnSacCode);
+      const ratePercent = await this.resolveRatePercent(
+        line.hsnSacCode,
+        client,
+      );
       const lineGstInr = Math.round(
         line.taxableAmountInr * (ratePercent / 100),
       );
@@ -58,11 +63,16 @@ export class GstCalculatorService {
     };
   }
 
-  private async resolveRatePercent(hsnSacCode: string | null): Promise<number> {
+  private async resolveRatePercent(
+    hsnSacCode: string | null,
+    client?: Pick<PrismaService, 'gst_rates'>,
+  ): Promise<number> {
     if (!hsnSacCode) {
       return FALLBACK_GST_RATE_PERCENT;
     }
-    const applicable = await this.gstRatesService.findApplicable(hsnSacCode);
+    const applicable = client
+      ? await this.gstRatesService.findApplicable(hsnSacCode, client)
+      : await this.gstRatesService.findApplicable(hsnSacCode);
     return applicable?.rate_percent ?? FALLBACK_GST_RATE_PERCENT;
   }
 }

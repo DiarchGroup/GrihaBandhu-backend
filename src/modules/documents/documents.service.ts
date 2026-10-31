@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -16,15 +17,20 @@ import {
   type ObjectStorage,
 } from '../../infrastructure/storage/object-storage.interface';
 import { NotificationsService } from '../notifications/notifications.service';
-import { ReviewDocumentDto, UploadDocumentDto } from './dto/document.dto';
-import type { project_documents } from '../../generated/prisma/client';
+import {
+  ListDocumentsDto,
+  ReviewDocumentDto,
+  UploadDocumentDto,
+} from './dto/document.dto';
+import type { Prisma, project_documents } from '../../generated/prisma/client';
 export const MAX_DOCUMENT_BYTES = 5 * 1024 * 1024;
 export interface UploadedDocument {
   buffer: Buffer;
   originalname: string;
   mimetype: string;
 }
-const publicDocument = (row: project_documents) => ({
+const publicDocument = (row: project_documents, isLatest?: boolean) => ({
+  ...(isLatest === undefined ? {} : { isLatest }),
   id: row.id,
   projectId: row.project_id,
   groupId: row.group_id,
@@ -57,35 +63,126 @@ export class DocumentsService {
         project_id: projectId,
         organization_id: project.organization_id,
       },
-      orderBy: [{ created_at: 'desc' }, { version: 'desc' }],
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
     });
-    return rows.map(publicDocument);
+    const versions = new Map<string, number>();
+    for (const row of rows)
+      versions.set(
+        row.group_id,
+        Math.max(versions.get(row.group_id) ?? 0, row.version),
+      );
+    return rows.map((row) =>
+      publicDocument(row, row.version === versions.get(row.group_id)),
+    );
+  }
+  async listPage(
+    projectId: string,
+    scope: ProjectAccessScope,
+    query: ListDocumentsDto,
+  ) {
+    const project = await this.access.getAccessibleProject(projectId, scope);
+    const where: Prisma.project_documentsWhereInput = {
+      project_id: projectId,
+      organization_id: project.organization_id,
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.groupId ? { group_id: query.groupId } : {}),
+      ...(query.search
+        ? {
+            OR: [
+              { title: { contains: query.search, mode: 'insensitive' } },
+              { filename: { contains: query.search, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+    const cursor = query.before
+      ? await this.prisma.project_documents.findFirst({
+          where: { AND: [where, { id: query.before }] },
+        })
+      : null;
+    if (query.before && !cursor)
+      throw new NotFoundException(
+        'Document cursor is outside this project or filter. Refresh the library.',
+      );
+    const limit = query.limit ?? 20;
+    const [rows, total] = await Promise.all([
+      this.prisma.project_documents.findMany({
+        where,
+        // Native cursor comparison retains the DB timestamp precision; JS Date
+        // would truncate legacy microseconds and could skip adjacent records.
+        cursor: cursor ? { id: cursor.id } : undefined,
+        skip: cursor ? 1 : undefined,
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+      }),
+      this.prisma.project_documents.count({ where }),
+    ]);
+    const items = rows.slice(0, limit);
+    const versions = items.length
+      ? await this.prisma.project_documents.groupBy({
+          by: ['group_id'],
+          where: {
+            project_id: projectId,
+            organization_id: project.organization_id,
+            group_id: { in: [...new Set(items.map((row) => row.group_id))] },
+          },
+          _max: { version: true },
+        })
+      : [];
+    const latest = new Map(
+      versions.map((row) => [row.group_id, row._max.version]),
+    );
+    return {
+      items: items.map((row) =>
+        publicDocument(row, latest.get(row.group_id) === row.version),
+      ),
+      total,
+      nextBefore: rows.length > limit ? items[items.length - 1].id : null,
+    };
   }
   async overview(organizationId: string) {
-    const rows = await this.prisma.projects.findMany({
-      where: { organization_id: organizationId },
-      select: {
-        id: true,
-        project_name: true,
-        customer_name: true,
-        project_documents: {
-          where: { organization_id: organizationId },
-          select: { status: true },
-        },
-      },
-    });
-    return rows.map((p) => ({
-      projectId: p.id,
-      projectName: p.project_name,
-      customerName: p.customer_name,
-      total: p.project_documents.length,
-      pending: p.project_documents.filter((d) => d.status === 'Pending').length,
-      approved: p.project_documents.filter((d) => d.status === 'Approved')
-        .length,
-      rejected: p.project_documents.filter((d) => d.status === 'Rejected')
-        .length,
+    const [projects, counts] = await Promise.all([
+      this.prisma.projects.findMany({
+        where: { organization_id: organizationId },
+        select: { id: true, project_name: true, customer_name: true },
+        orderBy: [{ project_name: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.project_documents.groupBy({
+        by: ['project_id', 'status'],
+        where: { organization_id: organizationId },
+        _count: { _all: true },
+      }),
+    ]);
+    const byProject = new Map<
+      string,
+      { total: number; pending: number; approved: number; rejected: number }
+    >();
+    for (const row of counts) {
+      const summary = byProject.get(row.project_id) ?? {
+        total: 0,
+        pending: 0,
+        approved: 0,
+        rejected: 0,
+      };
+      summary.total += row._count._all;
+      if (row.status === 'Pending') summary.pending += row._count._all;
+      if (row.status === 'Approved') summary.approved += row._count._all;
+      if (row.status === 'Rejected') summary.rejected += row._count._all;
+      byProject.set(row.project_id, summary);
+    }
+    return projects.map((project) => ({
+      projectId: project.id,
+      projectName: project.project_name,
+      customerName: project.customer_name,
+      ...(byProject.get(project.id) ?? {
+        total: 0,
+        pending: 0,
+        approved: 0,
+        rejected: 0,
+      }),
     }));
   }
+
   async upload(
     projectId: string,
     scope: ProjectAccessScope,
@@ -136,6 +233,7 @@ export class DocumentsService {
       .digest('hex');
     const prior = await this.prisma.project_documents.findUnique({
       where: {
+        organization_id: project.organization_id,
         project_id_request_key: {
           project_id: projectId,
           request_key: dto.requestKey,
@@ -163,6 +261,7 @@ export class DocumentsService {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`document-request:${projectId}:${dto.requestKey}`}))::text`;
         const duplicate = await tx.project_documents.findUnique({
           where: {
+            organization_id: project.organization_id,
             project_id_request_key: {
               project_id: projectId,
               request_key: dto.requestKey,
@@ -264,6 +363,7 @@ export class DocumentsService {
         },
       });
       if (!row) throw new NotFoundException('Document not found');
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`document-group:${row.group_id}`}))::text`;
       if (row.status !== 'Pending') {
         if (
           row.status === dto.status &&
@@ -275,6 +375,18 @@ export class DocumentsService {
           'This version has already been reviewed. Upload a new version to request another review.',
         );
       }
+      const latest = await tx.project_documents.findFirst({
+        where: {
+          group_id: row.group_id,
+          project_id: projectId,
+          organization_id: project.organization_id,
+        },
+        orderBy: { version: 'desc' },
+      });
+      if (latest?.id !== id)
+        throw new ConflictException(
+          'This version has been superseded. Review the latest version instead.',
+        );
       const updated = await tx.project_documents.update({
         where: {
           id,
@@ -321,8 +433,16 @@ export class DocumentsService {
       },
     });
     if (!row) throw new NotFoundException('Document not found');
+    let stream: Readable;
+    try {
+      stream = await this.storage.openRead(row.storage_key);
+    } catch {
+      throw new ServiceUnavailableException(
+        'The saved document file is temporarily unavailable. Retry later or contact your project team.',
+      );
+    }
     return {
-      stream: await this.storage.openRead(row.storage_key),
+      stream,
       contentType: row.content_type,
       bytes: row.bytes,
       filename: `${row.id}.${row.content_type === 'application/pdf' ? 'pdf' : row.content_type === 'image/png' ? 'png' : 'jpg'}`,

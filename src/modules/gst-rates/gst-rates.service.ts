@@ -32,8 +32,11 @@ export class GstRatesService {
   // calculator should apply "as of now." Returns null (not a 404) when no
   // rate has ever been configured for the code — GstCalculatorService treats
   // that as "fall back to the flat rate," not an error.
-  findApplicable(hsnSacCode: string): Promise<gst_rates | null> {
-    return this.prisma.gst_rates.findFirst({
+  findApplicable(
+    hsnSacCode: string,
+    client: Pick<PrismaService, 'gst_rates'> = this.prisma,
+  ): Promise<gst_rates | null> {
+    return client.gst_rates.findFirst({
       where: { hsn_sac_code: hsnSacCode, effective_to: null },
     });
   }

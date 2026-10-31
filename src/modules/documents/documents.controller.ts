@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   StreamableFile,
   UploadedFile,
   UseInterceptors,
@@ -24,7 +25,11 @@ import {
   MAX_DOCUMENT_BYTES,
   type UploadedDocument,
 } from './documents.service';
-import { ReviewDocumentDto, UploadDocumentDto } from './dto/document.dto';
+import {
+  ListDocumentsDto,
+  ReviewDocumentDto,
+  UploadDocumentDto,
+} from './dto/document.dto';
 @ApiTags('documents')
 @Controller('projects/:projectId/documents')
 export class DocumentsController {
@@ -32,13 +37,17 @@ export class DocumentsController {
   @Get()
   @RequireProjectPermission(PERMISSIONS.PROJECT_VIEW)
   @ApiOperation({
-    summary: 'List immutable project document versions and reviews',
+    summary:
+      'List immutable document history; supply limit for cursor pagination and filters',
   })
   list(
     @Param('projectId') projectId: string,
     @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListDocumentsDto,
   ) {
-    return this.service.list(projectId, resolveProjectAccessScope(user));
+    return Object.values(query).some((value) => value !== undefined)
+      ? this.service.listPage(projectId, resolveProjectAccessScope(user), query)
+      : this.service.list(projectId, resolveProjectAccessScope(user));
   }
   @Post()
   @RequireProjectPermission(PERMISSIONS.PROJECT_EDIT)

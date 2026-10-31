@@ -24,8 +24,7 @@
 
 ## Known Gaps
 
-Structured request correlation, metrics, traces, explicit service-level
-objectives, and a documented local dependency stack are not yet established.
+Privacy-safe request correlation, queue/storage diagnostic signals and an isolated local workflow stack are now implemented. External metrics/traces/alert delivery and explicit service-level objectives remain separate operational work.
 They remain tracked in the [technical debt tracker](exec-plans/tech-debt-tracker.md).
 
 ## Audit recovery corrections (2026-10-21)
@@ -41,3 +40,7 @@ Main pushes deploy after the reusable Quality gate succeeds. The [deployment run
 ## Durable planner and shared request limits
 
 New UI generation/drawing work uses persisted jobs and short polls. Uncertain provider outcomes are never replayed automatically; completed artifacts can reconcile the job. PostgreSQL counters enforce shared fixed-window request limits across backend instances. Apply the two additive 2026-10-29 migrations before application startup in a separately authorized rollout. See [workflow contracts and rollback boundaries](product-specs/persisted-workflows.md).
+
+## Internal workflows and acceptance (2026-10-31)
+
+See [remaining workflow contracts](product-specs/remaining-workflows.md) and [provider-free acceptance commands](testing/workflow-acceptance.md). New internal records never imply external delivery, payment, credential verification, legal signature or erasure. Final-head database and paired browser acceptance are required in addition to unit/build CI.

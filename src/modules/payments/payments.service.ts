@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  Prisma,
   payment_intents,
   payment_milestones,
   projects,
@@ -52,41 +53,47 @@ export class PaymentsService {
     scope: ProjectAccessScope,
     dto: CreatePaymentMilestoneDto,
     actorUserId?: string,
+    client?: Prisma.TransactionClient,
   ) {
-    const project = await this.projectAccessResolver.getAccessibleProject(
-      projectId,
-      scope,
-    );
+    // A transaction is supplied only by an already-scoped estimate approval.
+    const project = client
+      ? await client.projects.findUniqueOrThrow({ where: { id: projectId } })
+      : await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+    const execute = async (tx: Prisma.TransactionClient) => {
+      const maxSortOrder = await tx.payment_milestones.aggregate({
+        where: { project_id: projectId },
+        _max: { sort_order: true },
+      });
 
-    const maxSortOrder = await this.prisma.payment_milestones.aggregate({
-      where: { project_id: projectId },
-      _max: { sort_order: true },
-    });
+      const milestone = await tx.payment_milestones.create({
+        data: {
+          id: `pm_${randomUUID()}`,
+          project_id: projectId,
+          label: dto.label,
+          date_label: dto.dateLabel,
+          amount_inr: dto.amountInr,
+          status: dto.status ?? 'Locked',
+          certification_note: dto.certificationNote ?? '',
+          sort_order: dto.sortOrder ?? (maxSortOrder._max.sort_order ?? 0) + 1,
+        },
+      });
 
-    const milestone = await this.prisma.payment_milestones.create({
-      data: {
-        id: `pm_${randomUUID()}`,
-        project_id: projectId,
-        label: dto.label,
-        date_label: dto.dateLabel,
-        amount_inr: dto.amountInr,
-        status: dto.status ?? 'Locked',
-        certification_note: dto.certificationNote ?? '',
-        sort_order: dto.sortOrder ?? (maxSortOrder._max.sort_order ?? 0) + 1,
-      },
-    });
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'payment_milestone.create',
+          resourceType: 'payment_milestones',
+          resourceId: milestone.id,
+          afterJson: milestone,
+        },
+        tx,
+      );
 
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'payment_milestone.create',
-      resourceType: 'payment_milestones',
-      resourceId: milestone.id,
-      afterJson: milestone,
-    });
-
-    return milestone;
+      return milestone;
+    };
+    return client ? execute(client) : this.prisma.$transaction(execute);
   }
 
   async updateMilestone(

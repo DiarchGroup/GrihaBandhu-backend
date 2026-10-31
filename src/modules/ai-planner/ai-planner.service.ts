@@ -1,3 +1,4 @@
+import { privacySafeSignal } from '../../infrastructure/diagnostics/diagnostics';
 import type { PlannerJobContext } from './planner-jobs.service';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
@@ -7,7 +8,6 @@ import {
   ConflictException,
   Inject,
   Injectable,
-  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -76,8 +76,6 @@ export interface PlannerImageFile {
 
 @Injectable()
 export class AiPlannerService {
-  private readonly logger = new Logger(AiPlannerService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly projectAccessResolver: ProjectAccessResolver,
@@ -127,6 +125,8 @@ export class AiPlannerService {
 
     if (dto.sessionId) {
       await this.assertSessionInProject(dto.sessionId, projectId);
+      if (!job)
+        await this.assertNoDurableWork(this.prisma, projectId, dto.sessionId);
     }
 
     // keepFloors is a one-off instruction for this request, not a preference:
@@ -144,19 +144,24 @@ export class AiPlannerService {
       result.floorPlans,
     );
 
-    const supersededKeys = dto.sessionId
-      ? await this.currentStorageKeys(sessionId, keepFloors)
-      : [];
-
-    await this.persistSession(
-      projectId,
-      sessionId,
-      preferences,
-      result,
-      staged,
-      keepFloors,
-      job,
-    );
+    let supersededKeys: string[] = [];
+    try {
+      supersededKeys = dto.sessionId
+        ? await this.currentStorageKeys(sessionId, keepFloors)
+        : [];
+      await this.persistSession(
+        projectId,
+        sessionId,
+        preferences,
+        result,
+        staged,
+        keepFloors,
+        job,
+      );
+    } catch (error) {
+      await this.cleanupUnpublished(staged);
+      throw error;
+    }
     await this.saveMessage(sessionId, 'bot', result.summary);
 
     // Only after the transaction commits: a file removed before a rollback
@@ -217,6 +222,8 @@ export class AiPlannerService {
       scope,
     );
     await this.assertSessionInProject(dto.sessionId, projectId);
+    if (!job)
+      await this.assertNoDurableWork(this.prisma, projectId, dto.sessionId);
 
     const session = await this.prisma.planner_sessions.findFirst({
       where: { id: dto.sessionId },
@@ -249,12 +256,11 @@ export class AiPlannerService {
         dto.drawingType,
         base,
       );
-    } catch (error) {
-      this.logger.error(
-        `Failed to render ${dto.drawingType} for ${dto.floor} in session ${dto.sessionId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      privacySafeSignal('planner_provider_failure', {
+        operation: 'drawing',
+        reason: 'provider_unavailable',
+      });
       throw new ServiceUnavailableException(
         'Could not render that drawing. Please try again.',
       );
@@ -286,12 +292,11 @@ export class AiPlannerService {
     try {
       const stream = await this.storage.openRead(row.storage_key);
       return (await buffer(stream)).toString('base64');
-    } catch (error) {
-      this.logger.error(
-        `planner_images for session ${sessionId}/${floor} references missing storage key ${row.storage_key}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      privacySafeSignal('planner_storage_failure', {
+        operation: 'drawing_read',
+        reason: 'artifact_unavailable',
+      });
       throw new ServiceUnavailableException(
         `The stored floor plan for ${floor} could not be read. Regenerate it and try again.`,
       );
@@ -312,14 +317,11 @@ export class AiPlannerService {
       job?: PlannerJobContext;
     },
   ): Promise<PlannerDrawing> {
-    const existing = await this.prisma.planner_images.findFirst({
-      where: {
-        session_id: dto.sessionId,
-        floor: dto.floor,
-        drawing_type: dto.drawingType,
-      },
-      select: { id: true, storage_key: true, sort_order: true },
-    });
+    let existing: {
+      id: string;
+      storage_key: string;
+      sort_order: number;
+    } | null = null;
 
     const id = `plimg_${randomUUID()}`;
     const storageKey = `planner/${projectId}/${dto.sessionId}/${id}.png`;
@@ -330,12 +332,11 @@ export class AiPlannerService {
         storageKey,
         Buffer.from(imageBase64, 'base64'),
       ));
-    } catch (error) {
-      this.logger.error(
-        `Failed to store ${dto.drawingType} for ${dto.floor}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      privacySafeSignal('planner_storage_failure', {
+        operation: 'drawing_write',
+        reason: 'storage_unavailable',
+      });
       throw new ServiceUnavailableException(
         'Could not store the generated drawing. Please try again.',
       );
@@ -343,10 +344,18 @@ export class AiPlannerService {
 
     const createdAt = new Date().toISOString();
     try {
-      await this.prisma.$transaction(async (tx) => {
-        await this.assertJobFence(tx, actor.job);
-        if (existing) {
-          await tx.planner_images.delete({ where: { id: existing.id } });
+      existing = await this.prisma.$transaction(async (tx) => {
+        await this.assertMutationFence(tx, projectId, dto.sessionId, actor.job);
+        const previous = await tx.planner_images.findFirst({
+          where: {
+            session_id: dto.sessionId,
+            floor: dto.floor,
+            drawing_type: dto.drawingType,
+          },
+          select: { id: true, storage_key: true, sort_order: true },
+        });
+        if (previous) {
+          await tx.planner_images.delete({ where: { id: previous.id } });
         }
         await tx.planner_images.create({
           data: {
@@ -359,12 +368,13 @@ export class AiPlannerService {
             content_type: CONTENT_TYPE_PNG,
             bytes,
             created_at: createdAt,
-            sort_order: existing?.sort_order ?? (await this.nextSortOrder(dto)),
+            sort_order: previous?.sort_order ?? (await this.nextSortOrder(dto)),
           },
         });
+        return previous;
       });
     } catch (error) {
-      await this.removeQuietly([storageKey]);
+      await this.cleanupUnpublished([{ id, storageKey }]);
       throw error;
     }
 
@@ -421,7 +431,7 @@ export class AiPlannerService {
     const [rows, total] = await Promise.all([
       this.prisma.planner_sessions.findMany({
         where: { project_id: projectId },
-        orderBy: { created_at: 'desc' },
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
         take: limit,
         skip: offset,
         select: {
@@ -498,8 +508,8 @@ export class AiPlannerService {
       }),
       this.prisma.planner_messages.findMany({
         where: { session_id: sessionId },
-        orderBy: { created_at: 'asc' },
-        take: SESSION_DETAIL_MESSAGE_LIMIT,
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        take: SESSION_DETAIL_MESSAGE_LIMIT + 1,
       }),
     ]);
 
@@ -509,12 +519,19 @@ export class AiPlannerService {
       createdAt: session.created_at,
       preferences: safeParseJson(session.preferences_json),
       plan: toPlannerPlan(projectId, session.result_json, images),
-      messages: messages.map((row) => ({
-        id: row.id,
-        sender: row.sender === 'user' ? 'user' : 'bot',
-        message: row.message,
-        createdAt: row.created_at,
-      })),
+      messageWindow: {
+        limit: SESSION_DETAIL_MESSAGE_LIMIT,
+        hasEarlier: messages.length > SESSION_DETAIL_MESSAGE_LIMIT,
+      },
+      messages: messages
+        .slice(0, SESSION_DETAIL_MESSAGE_LIMIT)
+        .reverse()
+        .map((row) => ({
+          id: row.id,
+          sender: row.sender === 'user' ? 'user' : 'bot',
+          message: row.message,
+          createdAt: row.created_at,
+        })),
     };
   }
 
@@ -553,9 +570,10 @@ export class AiPlannerService {
       // A row without its file means storage was wiped under us (e.g. a
       // container replaced without a volume). The client gets a plain 404;
       // this log is how an operator learns the two are out of sync.
-      this.logger.error(
-        `planner_images ${image.id} references missing storage key ${image.storage_key}`,
-      );
+      privacySafeSignal('planner_storage_failure', {
+        operation: 'drawing_read',
+        reason: 'artifact_unavailable',
+      });
       throw error;
     }
 
@@ -594,12 +612,11 @@ export class AiPlannerService {
           sortOrder: index,
         });
       }
-    } catch (error) {
-      this.logger.error(
-        `Failed to store planner drawings for session ${sessionId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
+    } catch {
+      privacySafeSignal('planner_storage_failure', {
+        operation: 'plan_write',
+        reason: 'storage_unavailable',
+      });
       await this.removeQuietly(staged.map((drawing) => drawing.storageKey));
       throw new ServiceUnavailableException(
         'Could not store the generated drawings. Please try again.',
@@ -636,7 +653,7 @@ export class AiPlannerService {
     }));
 
     await this.prisma.$transaction(async (tx) => {
-      await this.assertJobFence(tx, job);
+      await this.assertMutationFence(tx, projectId, sessionId, job);
       await tx.planner_sessions.upsert({
         where: { id: sessionId },
         update: {
@@ -668,6 +685,38 @@ export class AiPlannerService {
     });
   }
 
+  private async assertNoDurableWork(
+    client: Pick<PrismaService, 'planner_jobs'>,
+    projectId: string,
+    sessionId: string,
+  ) {
+    const active = await client.planner_jobs.findFirst({
+      where: {
+        project_id: projectId,
+        session_id: sessionId,
+        status: { in: ['QUEUED', 'RUNNING', 'UNCERTAIN'] },
+      },
+      select: { id: true },
+    });
+    if (active)
+      throw new ConflictException(
+        'This planner session has unfinished durable work. Check or close its job before using the legacy endpoint.',
+      );
+  }
+
+  private async assertMutationFence(
+    tx: Pick<PrismaService, '$queryRaw' | 'planner_jobs'>,
+    projectId: string,
+    sessionId: string,
+    job?: PlannerJobContext,
+  ) {
+    // Enqueue uses the same short transaction lock. A legacy request that
+    // started earlier can finish provider work but cannot overwrite a newer job.
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`planner-enqueue:${projectId}`}))::text`;
+    if (job) await this.assertJobFence(tx, job);
+    else await this.assertNoDurableWork(tx, projectId, sessionId);
+  }
+
   private async assertJobFence(
     tx: Pick<PrismaService, '$queryRaw'>,
     job?: PlannerJobContext,
@@ -693,15 +742,40 @@ export class AiPlannerService {
     return rows.map((row) => row.storage_key);
   }
 
+  private async cleanupUnpublished(
+    staged: Array<Pick<StagedDrawing, 'id' | 'storageKey'>>,
+  ) {
+    if (!staged.length) return;
+    try {
+      // A lost commit acknowledgement is not proof of rollback. Preserve any
+      // artifact referenced by a committed row; leave cleanup deferred if the DB
+      // is unavailable rather than deleting a possibly published image.
+      const referenced = await this.prisma.planner_images.findMany({
+        where: { id: { in: staged.map((drawing) => drawing.id) } },
+        select: { storage_key: true },
+      });
+      const keys = new Set(referenced.map((row) => row.storage_key));
+      await this.removeQuietly(
+        staged
+          .filter((drawing) => !keys.has(drawing.storageKey))
+          .map((drawing) => drawing.storageKey),
+      );
+    } catch {
+      privacySafeSignal('planner_artifact_cleanup_deferred', {
+        reason: 'persistence_uncertain',
+        count: staged.length,
+      });
+    }
+  }
+
   private async removeQuietly(keys: string[]): Promise<void> {
     await Promise.all(
       keys.map((key) =>
-        this.storage.remove(key).catch((error: unknown) => {
-          this.logger.warn(
-            `Could not remove orphaned drawing ${key}: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
+        this.storage.remove(key).catch(() => {
+          privacySafeSignal('planner_storage_failure', {
+            operation: 'artifact_cleanup',
+            reason: 'storage_unavailable',
+          });
         }),
       ),
     );
@@ -774,7 +848,7 @@ export class AiPlannerService {
   ): Promise<PlannerChatHistoryEntry[]> {
     const rows = await this.prisma.planner_messages.findMany({
       where: { session_id: sessionId },
-      orderBy: { created_at: 'desc' },
+      orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
       take: MESSAGE_HISTORY_LIMIT,
       select: { sender: true, message: true },
     });

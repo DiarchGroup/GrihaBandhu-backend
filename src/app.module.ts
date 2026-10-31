@@ -1,3 +1,7 @@
+import { ContractorsModule } from './modules/contractors/contractors.module';
+import { ServicePackagesModule } from './modules/service-packages/service-packages.module';
+import { OperationsModule } from './modules/operations/operations.module';
+import { ProjectWorkflowsModule } from './modules/project-workflows/project-workflows.module';
 import { RateLimitModule } from './infrastructure/rate-limit/rate-limit.module';
 import { PostgresThrottlerStorage } from './infrastructure/rate-limit/postgres-throttler.storage';
 import { DocumentsModule } from './modules/documents/documents.module';
@@ -47,6 +51,10 @@ import { SiteLogsModule } from './modules/site-logs/site-logs.module';
 @Module({
   imports: [
     ConfigModule,
+    OperationsModule,
+    ContractorsModule,
+    ServicePackagesModule,
+    ProjectWorkflowsModule,
     DocumentsModule,
     NotificationsModule,
     AccountModule,

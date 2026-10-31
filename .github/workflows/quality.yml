@@ -40,7 +40,56 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/grihabandhu
 
       - name: Test deployment failure gates
-        run: node --test scripts/deploy-production.test.mjs scripts/production-preflight.test.mjs
+        run: node --test scripts/deploy-production.test.mjs scripts/production-preflight.test.mjs scripts/prepare-workflow-fixture.test.mjs
 
       - name: Verify repository
         run: pnpm verify
+
+  persisted-workflows:
+    name: Persisted workflow acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: grihabandhu_fixture
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5439:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d grihabandhu_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Synthetic disposable database only. No repository/environment secrets.
+      DATABASE_URL: postgresql://fixture:fixture@127.0.0.1:5439/grihabandhu_fixture
+      WORKFLOW_FIXTURE_DATABASE_URL: postgresql://fixture:fixture@127.0.0.1:5439/grihabandhu_fixture
+      FEATURE_FIXTURE_DATABASE_URL: postgresql://fixture:fixture@127.0.0.1:5439/grihabandhu_fixture
+      NODE_OPTIONS: --experimental-vm-modules
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies and generate Prisma client
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply migration SQL to the fresh isolated fixture
+        run: pnpm exec node scripts/prepare-workflow-fixture.mjs
+
+      - name: Compile provider-free fixture application
+        run: pnpm run test:fixture:build
+
+      - name: Verify real HTTP, persistence, isolation and recovery
+        run: pnpm exec jest --config test/jest-workflows.json --runInBand

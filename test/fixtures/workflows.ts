@@ -1,3 +1,34 @@
+import {
+  ContractorRosterController,
+  ContractorPlansController,
+} from '../../src/modules/contractors/contractors.controller';
+import { ContractorsService } from '../../src/modules/contractors/contractors.service';
+import { ServicePackagesController } from '../../src/modules/service-packages/service-packages.controller';
+import { ServicePackagesService } from '../../src/modules/service-packages/service-packages.service';
+import {
+  AccountErasureController,
+  PrivacyErasureController,
+} from '../../src/modules/account/account-erasure.controller';
+import { AccountErasureService } from '../../src/modules/account/account-erasure.service';
+import { EstimatesController } from '../../src/modules/estimates/estimates.controller';
+import { EstimatesService } from '../../src/modules/estimates/estimates.service';
+import { FloorPlanEstimatorService } from '../../src/modules/estimates/floor-plan-estimator.service';
+import { MaterialsService } from '../../src/modules/materials/materials.service';
+import { BoqCalculatorService } from '../../src/modules/boq/boq-calculator.service';
+import { BoqTotalsService } from '../../src/modules/boq/boq-totals.service';
+import { GstCalculatorService } from '../../src/modules/boq/gst-calculator.service';
+import { GstRatesService } from '../../src/modules/gst-rates/gst-rates.service';
+import { PaymentsService } from '../../src/modules/payments/payments.service';
+import { OperationsController } from '../../src/modules/operations/operations.controller';
+import { OperationsService } from '../../src/modules/operations/operations.service';
+import {
+  ProjectWorkflowsController,
+  FranchiseReviewController,
+} from '../../src/modules/project-workflows/project-workflows.controller';
+import { ProjectWorkflowsService } from '../../src/modules/project-workflows/project-workflows.service';
+import { FranchiseController } from '../../src/modules/franchise/franchise.controller';
+import { FranchiseService } from '../../src/modules/franchise/franchise.service';
+import { requestDiagnostics } from '../../src/infrastructure/diagnostics/request-diagnostics.middleware';
 import { MilestonesController } from '../../src/modules/milesstones/milestones.controller';
 import { MilestonesService } from '../../src/modules/milesstones/milestones.service';
 import { OrganizationMembershipService } from '../../src/infrastructure/authorization/organization-membership.service';
@@ -72,12 +103,14 @@ export const fixtureIds = {
   staff: 'wf-staff',
   reviewer: 'wf-reviewer',
   other: 'wf-other',
+  platform: 'wf-platform',
 };
 export const fixturePng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9EkAAAAASUVORK5CYII=',
   'base64',
 );
-export type FixtureActor = 'owner' | 'staff' | 'reviewer' | 'other';
+export type FixtureActor =
+  'owner' | 'staff' | 'reviewer' | 'other' | 'platform';
 export function actor(role: FixtureActor): AuthenticatedUser {
   return {
     id: fixtureIds[role],
@@ -86,11 +119,15 @@ export function actor(role: FixtureActor): AuthenticatedUser {
     organizationId: role === 'other' ? fixtureIds.otherOrg : fixtureIds.org,
     orgRoles: [role === 'staff' ? 'admin' : 'member'],
     orgPermissions: role === 'staff' ? [PERMISSIONS.PROJECT_CREATE] : [],
-    isPlatformAdmin: false,
+    isPlatformAdmin: role === 'platform',
   };
 }
 export class FixtureControl {
   resetDatabase?: () => Promise<void>;
+  seedWorkflow?: () => Promise<{
+    estimateId: string;
+    estimateVersionId: string;
+  }>;
   planCalls = 0;
   drawingCalls = 0;
   failPut = false;
@@ -127,7 +164,7 @@ class FixtureReadController {
       name: profile.name,
       organizationId: user.organizationId,
       orgRoles: user.orgRoles,
-      isPlatformAdmin: false,
+      isPlatformAdmin: user.isPlatformAdmin,
       skipLandingPage: profile.skip_landing_page,
     };
   }
@@ -162,6 +199,9 @@ class FixtureReadController {
   @Post('fixture/reset') async resetFixture() {
     await this.control.resetDatabase?.();
     return { fixture: true };
+  }
+  @Post('fixture/workflow-seed') seedWorkflow() {
+    return this.control.seedWorkflow?.();
   }
   @Get('fixture/stats') stats() {
     return {
@@ -242,17 +282,40 @@ export async function createWorkflowsFixture(url: string, runWorker = false) {
   const module = await Test.createTestingModule({
     controllers: [
       FixtureReadController,
+      EstimatesController,
+      OperationsController,
+      ContractorRosterController,
+      ContractorPlansController,
+      ServicePackagesController,
+      ProjectWorkflowsController,
+      FranchiseReviewController,
+      FranchiseController,
       MilestonesController,
       DocumentsController,
       DocumentOverviewController,
       NotificationsController,
       AccountController,
+      AccountErasureController,
+      PrivacyErasureController,
       AiPlannerController,
       PlannerJobsController,
       UserActionController,
     ],
     providers: [
       PrismaService,
+      EstimatesService,
+      FloorPlanEstimatorService,
+      MaterialsService,
+      BoqCalculatorService,
+      BoqTotalsService,
+      GstCalculatorService,
+      GstRatesService,
+      PaymentsService,
+      OperationsService,
+      ContractorsService,
+      ServicePackagesService,
+      ProjectWorkflowsService,
+      FranchiseService,
       MilestonesService,
       AuditLogService,
       ProjectAccessResolver,
@@ -261,6 +324,7 @@ export async function createWorkflowsFixture(url: string, runWorker = false) {
       DocumentsService,
       NotificationsService,
       AccountService,
+      AccountErasureService,
       AiPlannerService,
       PlannerJobsService,
       UserActionService,
@@ -280,6 +344,7 @@ export async function createWorkflowsFixture(url: string, runWorker = false) {
   const app: INestApplication<Server> = module.createNestApplication<
     INestApplication<Server>
   >({ logger: false });
+  app.use(requestDiagnostics);
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(
     new ValidationPipe({
@@ -294,13 +359,20 @@ export async function createWorkflowsFixture(url: string, runWorker = false) {
         const req = context
           .switchToHttp()
           .getRequest<Request & { user: AuthenticatedUser }>();
-        if (req.path.endsWith('/health')) return true;
+        if (
+          req.path.endsWith('/health') ||
+          (req.method === 'POST' &&
+            req.path.endsWith('/franchise/applications'))
+        )
+          return true;
+        if (req.method === 'GET' && req.path.endsWith('/service-packages'))
+          return true;
         const role = String(
           req.headers['x-fixture-actor'] ??
             /workflow_actor=(\w+)/.exec(req.headers.cookie ?? '')?.[1] ??
             '',
         );
-        if (!['owner', 'staff', 'reviewer', 'other'].includes(role))
+        if (!['owner', 'staff', 'reviewer', 'other', 'platform'].includes(role))
           throw new UnauthorizedException();
         req.user = actor(role as FixtureActor);
         return true;
@@ -319,7 +391,13 @@ export async function createWorkflowsFixture(url: string, runWorker = false) {
     ],
     skipDuplicates: true,
   });
-  for (const role of ['owner', 'staff', 'reviewer', 'other'] as FixtureActor[])
+  for (const role of [
+    'owner',
+    'staff',
+    'reviewer',
+    'other',
+    'platform',
+  ] as FixtureActor[])
     await prisma.users.upsert({
       where: { id: fixtureIds[role] },
       update: { in_app_notifications: true, analytics_enabled: true },
@@ -403,6 +481,53 @@ export async function createWorkflowsFixture(url: string, runWorker = false) {
   await app.init();
   async function reset() {
     control.reset();
+    await prisma.service_package_versions.deleteMany({});
+    await prisma.contractor_plans.deleteMany({
+      where: { organization_id: { in: [fixtureIds.org, fixtureIds.otherOrg] } },
+    });
+    await prisma.contractor_roster.deleteMany({
+      where: { organization_id: { in: [fixtureIds.org, fixtureIds.otherOrg] } },
+    });
+    await prisma.account_erasure_requests.deleteMany({
+      where: { user_id: { in: Object.values(fixtureIds) } },
+    });
+    await prisma.franchise_reviews.deleteMany({});
+    await prisma.franchise_applications.deleteMany({});
+    await prisma.project_consultations.deleteMany({
+      where: {
+        project_id: { in: [fixtureIds.project, fixtureIds.otherProject] },
+      },
+    });
+    await prisma.project_proposals.deleteMany({
+      where: {
+        project_id: { in: [fixtureIds.project, fixtureIds.otherProject] },
+      },
+    });
+    await prisma.boq_lines.deleteMany({
+      where: {
+        project_id: { in: [fixtureIds.project, fixtureIds.otherProject] },
+      },
+    });
+    await prisma.estimate_change_requests.deleteMany({
+      where: {
+        project_id: { in: [fixtureIds.project, fixtureIds.otherProject] },
+      },
+    });
+    await prisma.estimate_versions.deleteMany({
+      where: {
+        project_id: { in: [fixtureIds.project, fixtureIds.otherProject] },
+      },
+    });
+    await prisma.estimates.deleteMany({
+      where: {
+        project_id: { in: [fixtureIds.project, fixtureIds.otherProject] },
+      },
+    });
+    await prisma.payment_milestones.deleteMany({
+      where: {
+        project_id: { in: [fixtureIds.project, fixtureIds.otherProject] },
+      },
+    });
     await prisma.milestones.deleteMany({
       where: {
         project_id: { in: [fixtureIds.project, fixtureIds.otherProject] },
@@ -454,6 +579,41 @@ export async function createWorkflowsFixture(url: string, runWorker = false) {
       data: { analytics_enabled: true, in_app_notifications: true },
     });
   }
+  control.seedWorkflow = async () => {
+    const estimateId = 'wf-estimate-a';
+    const estimateVersionId = 'wf-estimate-version-a';
+    await prisma.estimates.upsert({
+      where: { id: estimateId },
+      update: {},
+      create: {
+        id: estimateId,
+        project_id: fixtureIds.project,
+        status: 'PUBLISHED',
+        estimate_level: 'VERIFIED',
+        published_at: new Date(),
+        published_by: fixtureIds.staff,
+      },
+    });
+    await prisma.estimate_versions.upsert({
+      where: { id: estimateVersionId },
+      update: {},
+      create: {
+        id: estimateVersionId,
+        project_id: fixtureIds.project,
+        estimate_id: estimateId,
+        snapshot_version: 1,
+        subtotal_inr: 10000,
+        cgst_inr: 900,
+        sgst_inr: 900,
+        igst_inr: 0,
+        gst_inr: 1800,
+        grand_total_inr: 11800,
+        items_snapshot_json: [],
+        created_by: fixtureIds.staff,
+      },
+    });
+    return { estimateId, estimateVersionId };
+  };
   control.resetDatabase = reset;
   return {
     app,

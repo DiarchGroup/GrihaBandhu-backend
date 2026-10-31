@@ -118,6 +118,10 @@ export class UserActionService {
             throw new ConflictException(
               'This activity session was already started for a different project',
             );
+          if (!existing.is_active || existing.session_ended_at)
+            throw new ConflictException(
+              'This activity session has ended. Start a new session.',
+            );
           return {
             sessionId: existing.id,
             startedAt: existing.session_started_at,
@@ -196,6 +200,10 @@ export class UserActionService {
       if (!user?.analytics_enabled) return { tracking: false, sessionId: null };
 
       const session = await this.resolveSession(currentUser, dto.sessionId, tx);
+      if (!session.is_active || session.session_ended_at)
+        throw new ConflictException(
+          'This activity session has ended. Start a new session.',
+        );
       const eventType = this.normalizeEventType(dto.eventType, 'page_view');
       const organizationId = await this.attribution(
         currentUser,
@@ -254,23 +262,33 @@ export class UserActionService {
   }
 
   async endSession(currentUser: AuthenticatedUser, dto: EndSessionDto = {}) {
-    const session = await this.resolveSession(currentUser, dto.sessionId);
-    const ended = await this.prisma.user_sessions.update({
-      where: { id: session.id },
-      data: {
-        is_active: false,
-        session_ended_at: new Date(),
-        ended_reason: dto.reason ?? 'logout',
-        last_activity_at: new Date(),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`activity:${currentUser.id}`}))::text`;
+      const user = await tx.users.findUnique({
+        where: { id: currentUser.id },
+        select: { analytics_enabled: true },
+      });
+      if (!user?.analytics_enabled) return { tracking: false, sessionId: null };
+      const session = await this.resolveSession(currentUser, dto.sessionId, tx);
+      const ended =
+        !session.is_active || session.session_ended_at
+          ? session
+          : await tx.user_sessions.update({
+              where: { id: session.id, user_id: currentUser.id },
+              data: {
+                is_active: false,
+                session_ended_at: new Date(),
+                ended_reason: dto.reason ?? 'logout',
+                last_activity_at: new Date(),
+              },
+            });
+      return {
+        sessionId: ended.id,
+        endedAt: ended.session_ended_at,
+        reason: ended.ended_reason,
+        isActive: ended.is_active,
+      };
     });
-
-    return {
-      sessionId: ended.id,
-      endedAt: ended.session_ended_at,
-      reason: ended.ended_reason,
-      isActive: ended.is_active,
-    };
   }
 
   async getCurrentUserSummary(currentUser: AuthenticatedUser) {

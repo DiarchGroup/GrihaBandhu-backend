@@ -1,9 +1,11 @@
 # Feature audit and completion
 
-Status: active — implementation slice verified; broader residual features remain open
+Status: completed historical implementation slice; residual capability map superseded October31
 Owner: Codex
 Created: 2026-10-29
-Last updated: 2026-10-29
+Last updated: 2026-10-31
+
+The [October31 completion and activation map](2026-10-31-remaining-workflows.md) supersedes the remaining-capability classifications below. This file preserves the original verified scope and evidence.
 
 ## Outcome
 

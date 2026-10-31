@@ -1,24 +1,22 @@
+import { privacySafeSignal } from '../../infrastructure/diagnostics/diagnostics';
 import {
   ArgumentsHost,
   Catch,
   ExceptionFilter,
   HttpException,
   HttpStatus,
-  Logger,
 } from '@nestjs/common';
 import { Response } from 'express';
 import { Prisma } from '../../generated/prisma/client';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
-  private readonly logger = new Logger(AllExceptionsFilter.name);
-
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const { status, body } = this.resolve(exception);
 
     if (status >= 500) {
-      this.logger.error(exception);
+      privacySafeSignal('http_server_error', { status });
     }
 
     response.status(status).json(body);

@@ -1,3 +1,4 @@
+import { ObservedStorage } from './observed-storage';
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LocalDiskStorage } from './local-disk.storage';
@@ -15,8 +16,8 @@ import { OBJECT_STORAGE } from './object-storage.interface';
       provide: OBJECT_STORAGE,
       useFactory: (config: ConfigService) =>
         config.get<string>('storage.driver') === 's3'
-          ? new S3Storage(config)
-          : new LocalDiskStorage(config),
+          ? new ObservedStorage(new S3Storage(config), 's3')
+          : new ObservedStorage(new LocalDiskStorage(config), 'local'),
       inject: [ConfigService],
     },
   ],

@@ -1,0 +1,14 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "setupFiles": ["<rootDir>/workflows-env.setup.ts"],
+  "testMatch": [
+    "<rootDir>/feature-completion.e2e-spec.ts",
+    "<rootDir>/persisted-workflows.e2e-spec.ts",
+    "<rootDir>/shared-rate-limits.e2e-spec.ts",
+    "<rootDir>/*.workflow-e2e-spec.ts"
+  ],
+  "transform": { "^.+\\.(t|j)s$": "ts-jest" },
+  "moduleNameMapper": { "^(\\.{1,2}/.*)\\.js$": "$1" }
+}
