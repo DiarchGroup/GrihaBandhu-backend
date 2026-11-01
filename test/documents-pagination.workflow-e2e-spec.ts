@@ -106,25 +106,48 @@ suite('document history with isolated Nest/PostgreSQL/storage', () => {
       .expect(404);
   });
   it('does not skip database timestamps that differ only below JavaScript millisecond precision', async () => {
+    const precision = async () =>
+      fixture.prisma.$queryRaw<{ datetime_precision: number }[]>`
+        SELECT datetime_precision FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'project_documents' AND column_name = 'created_at'`;
+    expect((await precision())[0].datetime_precision).toBe(3);
     const ids: string[] = [];
     for (let index = 0; index < 3; index++)
       ids.push(((await upload().expect(201)).body as Document).id);
-    for (const [index, id] of ids.entries())
+    // The migration deliberately uses TIMESTAMP(3). Exercise the higher-precision
+    // cursor regression only in this disposable fixture, then restore its schema.
+    await fixture.prisma
+      .$executeRaw`ALTER TABLE project_documents ALTER COLUMN created_at TYPE TIMESTAMP(6)`;
+    try {
+      for (const [index, id] of ids.entries())
+        await fixture.prisma
+          .$executeRaw`UPDATE project_documents SET created_at = TIMESTAMP '2026-10-31 00:00:00.000001' + (${index} * INTERVAL '1 microsecond') WHERE id = ${id}`;
+      const stored = await fixture.prisma.$queryRaw<{ fraction: string }[]>`
+        SELECT to_char(created_at, 'US') AS fraction FROM project_documents
+        WHERE project_id = ${fixtureIds.project} ORDER BY created_at`;
+      expect(stored.map((row) => row.fraction)).toEqual([
+        '000001',
+        '000002',
+        '000003',
+      ]);
+      let before: string | null = null;
+      const seen: string[] = [];
+      do {
+        const response = await request(http())
+          .get(path)
+          .query({ limit: 1, ...(before ? { before } : {}) })
+          .set('x-fixture-actor', 'owner')
+          .expect(200);
+        const page = response.body as Page;
+        seen.push(...page.items.map((row) => row.id));
+        before = page.nextBefore;
+      } while (before);
+      expect(seen).toEqual([...ids].reverse());
+    } finally {
       await fixture.prisma
-        .$executeRaw`UPDATE project_documents SET created_at = TIMESTAMPTZ '2026-10-31 00:00:00.000001+00' + (${index} * INTERVAL '1 microsecond') WHERE id = ${id}`;
-    let before: string | null = null;
-    const seen: string[] = [];
-    do {
-      const response = await request(http())
-        .get(path)
-        .query({ limit: 1, ...(before ? { before } : {}) })
-        .set('x-fixture-actor', 'owner')
-        .expect(200);
-      const page = response.body as Page;
-      seen.push(...page.items.map((row) => row.id));
-      before = page.nextBefore;
-    } while (before);
-    expect(seen).toEqual([...ids].reverse());
+        .$executeRaw`ALTER TABLE project_documents ALTER COLUMN created_at TYPE TIMESTAMP(3)`;
+    }
+    expect((await precision())[0].datetime_precision).toBe(3);
   });
   it('rejects new reviews on obsolete pending versions and retains terminal review retries', async () => {
     const first = (await upload().expect(201)).body as Document;

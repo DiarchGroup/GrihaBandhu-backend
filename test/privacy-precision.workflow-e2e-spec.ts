@@ -7,23 +7,54 @@ suite('complete private pagination with stored microsecond timestamps', () => {
   const count = 451;
   beforeAll(async () => {
     fixture = await createWorkflowsFixture(url!);
+    const stored = await fixture.prisma.$queryRaw<
+      { datetime_precision: number }[]
+    >`SELECT datetime_precision FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'user_notifications' AND column_name = 'created_at'`;
+    expect(stored[0].datetime_precision).toBe(3);
+    // This disposable fixture explicitly models sub-millisecond history. The
+    // production migration stays TIMESTAMP(3) and is restored after this suite.
+    await fixture.prisma
+      .$executeRaw`ALTER TABLE user_notifications ALTER COLUMN created_at TYPE TIMESTAMP(6)`;
   });
   beforeEach(async () => {
     await fixture.reset();
-    // The historical table stores TIMESTAMPTZ(6). Every date below truncates
-    // to the same JS millisecond, while database chronology remains distinct.
+    // Every date below truncates to one JS millisecond; verify the database
+    // actually retained the distinct microseconds required by this regression.
     await fixture.prisma.$executeRaw`
       INSERT INTO user_notifications (id, user_id, event_key, category, title, body, resource_path, created_at)
       SELECT '00000000-0000-4000-8000-' || lpad(i::text, 12, '0'), ${fixtureIds.owner},
              'privacy-precision:' || i::text, 'fixture', 'Precision fixture', 'Synthetic history',
              '/account-documents?project=wf-project-a',
-             TIMESTAMPTZ '2026-10-01 12:00:00+00' + (i * interval '1 microsecond')
+             TIMESTAMP '2026-10-01 12:00:00' + (i * interval '1 microsecond')
       FROM generate_series(1, ${count}::int) AS i`;
+    const stored = await fixture.prisma.$queryRaw<
+      {
+        distinct_dates: number;
+        first_fraction: string;
+        last_fraction: string;
+      }[]
+    >`SELECT count(DISTINCT created_at)::int AS distinct_dates,
+        to_char(min(created_at), 'US') AS first_fraction,
+        to_char(max(created_at), 'US') AS last_fraction
+      FROM user_notifications WHERE user_id = ${fixtureIds.owner}`;
+    expect(stored).toEqual([
+      {
+        distinct_dates: count,
+        first_fraction: '000001',
+        last_fraction: '000451',
+      },
+    ]);
   });
   afterAll(async () => {
     if (fixture) {
-      await fixture.reset();
-      await fixture.close();
+      try {
+        await fixture.reset();
+        await fixture.prisma
+          .$executeRaw`ALTER TABLE user_notifications ALTER COLUMN created_at TYPE TIMESTAMP(3)`;
+      } finally {
+        await fixture.close();
+      }
     }
   });
   const http = () => fixture.app.getHttpServer();
