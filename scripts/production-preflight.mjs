@@ -9,6 +9,18 @@ const hash = (value) => createHash('sha256').update(value).digest('hex');
 const sha = (value) => (/^[a-f0-9]{40}$/.test(value || '') ? value : null);
 const digest = (value) => (/^[a-f0-9]{64}$/.test(value || '') ? value : null);
 const migrationName = (value) => /^\d{14}_[a-z0-9_]+$/.test(value || '');
+const backupReasons = [
+  'not_checked',
+  'endpoint_not_standard_rds_instance',
+  'aws_cli_unavailable',
+  'aws_metadata_request_failed',
+  'metadata_invalid',
+  'instance_mismatch',
+  'instance_not_available',
+  'retention_disabled',
+  'restore_point_unavailable',
+  'metadata_available',
+];
 const codes = [
   'checkout_unverified',
   'checkout_dirty',
@@ -175,19 +187,22 @@ export async function inspectPostgres(client, expected) {
 export function backupMetadata(connectionString, run = command) {
   // Only a standard instance endpoint is derivable without guessing a target.
   // No account-wide listing, backup creation, restore or IAM changes.
+  const unavailable = (reason) => ({
+    available: false,
+    reason,
+    retentionDays: null,
+    latestRestorableTime: null,
+    restoreVerified: false,
+  });
   try {
     const hostname = new URL(connectionString).hostname;
     const match =
       /^([a-z][a-z0-9-]*)\.[a-z0-9]+\.([a-z]{2}(?:-[a-z]+)+-\d)\.rds\.amazonaws\.com$/.exec(
         hostname,
       );
-    if (!match)
-      return {
-        available: false,
-        retentionDays: null,
-        latestRestorableTime: null,
-        restoreVerified: false,
-      };
+    if (!match) return unavailable('endpoint_not_standard_rds_instance');
+    const version = run('aws', ['--version']);
+    if (typeof version !== 'string') return unavailable('aws_cli_unavailable');
     const raw = run('aws', [
       'rds',
       'describe-db-instances',
@@ -199,9 +214,15 @@ export function backupMetadata(connectionString, run = command) {
       'json',
       '--no-cli-pager',
     ]);
+    if (raw === null) return unavailable('aws_metadata_request_failed');
     const instances = JSON.parse(raw || '{}').DBInstances;
     const instance =
       Array.isArray(instances) && instances.length === 1 ? instances[0] : null;
+    if (!instance) return unavailable('metadata_invalid');
+    if (instance.Endpoint?.Address !== hostname)
+      return unavailable('instance_mismatch');
+    if (instance.DBInstanceStatus !== 'available')
+      return unavailable('instance_not_available');
     const retentionDays =
       Number.isInteger(instance?.BackupRetentionPeriod) &&
       instance.BackupRetentionPeriod > 0
@@ -211,6 +232,9 @@ export function backupMetadata(connectionString, run = command) {
     const latestRestorableTime = Number.isFinite(time)
       ? new Date(time).toISOString()
       : null;
+    if (retentionDays === null) return unavailable('retention_disabled');
+    if (latestRestorableTime === null)
+      return unavailable('restore_point_unavailable');
     const available =
       instance?.Endpoint?.Address === hostname &&
       instance?.DBInstanceStatus === 'available' &&
@@ -218,17 +242,13 @@ export function backupMetadata(connectionString, run = command) {
       latestRestorableTime !== null;
     return {
       available,
+      reason: 'metadata_available',
       retentionDays: available ? retentionDays : null,
       latestRestorableTime: available ? latestRestorableTime : null,
       restoreVerified: false,
     };
   } catch {
-    return {
-      available: false,
-      retentionDays: null,
-      latestRestorableTime: null,
-      restoreVerified: false,
-    };
+    return unavailable('metadata_invalid');
   }
 }
 
@@ -315,6 +335,9 @@ export function sanitize(value, expected) {
     database,
     backup: {
       available: bool(value.backup?.available),
+      reason: backupReasons.includes(value.backup?.reason)
+        ? value.backup.reason
+        : 'not_checked',
       retentionDays:
         Number.isInteger(value.backup?.retentionDays) &&
         value.backup.retentionDays > 0
@@ -352,6 +375,7 @@ export async function collect(expected) {
     database: null,
     backup: {
       available: false,
+      reason: 'not_checked',
       retentionDays: null,
       latestRestorableTime: null,
       restoreVerified: false,

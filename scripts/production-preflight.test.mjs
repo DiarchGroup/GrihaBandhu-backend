@@ -186,6 +186,7 @@ test('RDS lookup is derived, instance-scoped and fails closed on unavailable or 
     'postgresql://u:p@application.abc123.ap-south-1.rds.amazonaws.com/db',
     (executable, args) => {
       assert.equal(executable, 'aws');
+      if (args[0] === '--version') return 'aws-cli/2.fixture';
       assert.deepEqual(args.slice(0, 4), [
         'rds',
         'describe-db-instances',
@@ -210,22 +211,48 @@ test('RDS lookup is derived, instance-scoped and fails closed on unavailable or 
   assert.ok(!JSON.stringify(result).includes(secret));
   const success = backupMetadata(
     'postgresql://u:p@application.abc123.ap-south-1.rds.amazonaws.com/db',
-    () =>
-      JSON.stringify({
-        DBInstances: [
-          {
-            Endpoint: {
-              Address: 'application.abc123.ap-south-1.rds.amazonaws.com',
-            },
-            DBInstanceStatus: 'available',
-            BackupRetentionPeriod: 7,
-            LatestRestorableTime: '2026-10-21T00:00:00Z',
-          },
-        ],
-      }),
+    (executable, args) =>
+      args[0] === '--version'
+        ? 'aws-cli/2.fixture'
+        : JSON.stringify({
+            DBInstances: [
+              {
+                Endpoint: {
+                  Address: 'application.abc123.ap-south-1.rds.amazonaws.com',
+                },
+                DBInstanceStatus: 'available',
+                BackupRetentionPeriod: 7,
+                LatestRestorableTime: '2026-10-21T00:00:00Z',
+              },
+            ],
+          }),
   );
   assert.equal(success.available, true);
   assert.equal(success.restoreVerified, false);
+});
+
+test('backup evidence explains unavailability without claiming backups are absent or printing errors', () => {
+  const target =
+    'postgresql://u:p@application.abc123.ap-south-1.rds.amazonaws.com/db';
+  assert.equal(
+    backupMetadata('postgresql://u:p@localhost/db').reason,
+    'endpoint_not_standard_rds_instance',
+  );
+  assert.equal(
+    backupMetadata(target, () => null).reason,
+    'aws_cli_unavailable',
+  );
+  assert.equal(
+    backupMetadata(target, (executable, args) =>
+      args[0] === '--version' ? 'aws-cli/2.fixture' : null,
+    ).reason,
+    'aws_metadata_request_failed',
+  );
+  const invalid = backupMetadata(target, (executable, args) =>
+    args[0] === '--version' ? 'aws-cli/2.fixture' : secret,
+  );
+  assert.equal(invalid.reason, 'metadata_invalid');
+  assert.ok(!JSON.stringify(invalid).includes(secret));
 });
 
 test('sanitization strips unknown fields and cannot claim deployment readiness or verified restore', () => {
