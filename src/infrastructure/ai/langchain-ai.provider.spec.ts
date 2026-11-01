@@ -173,3 +173,28 @@ describe('LangchainAiProvider.generateDrawing', () => {
     ).rejects.toThrow(/Unknown floor "Basement"/);
   });
 });
+
+describe('truthful unavailable narrative fallback', () => {
+  it('does not fabricate Vastu assessment or turn the supplied budget into an estimate', async () => {
+    const provider = providerWith(jest.fn());
+    (
+      provider as unknown as { model: () => { invoke: () => Promise<unknown> } }
+    ).model = () => ({
+      invoke: () =>
+        Promise.reject(
+          new Error('fixture provider unavailable with private data'),
+        ),
+    });
+    const result = await provider.generatePlan({
+      ...PREFS,
+      vastu: 'strict',
+      budget: '50 lakh',
+    });
+    expect(result.vastuScore).toBe('Not assessed');
+    expect(result.estimatedCost).toBe(
+      'User budget: 50 lakh. No cost estimate was generated.',
+    );
+    expect(result.extraInfo).toContain('Narrative generation was unavailable');
+    expect(result.summary).not.toContain('private data');
+  });
+});

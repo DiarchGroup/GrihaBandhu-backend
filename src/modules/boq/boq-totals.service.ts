@@ -29,8 +29,12 @@ export class BoqTotalsService {
   async computeTotals(
     projectId: string,
     lines: boq_lines[],
+    client?: Pick<PrismaService, 'projects' | 'organizations' | 'gst_rates'>,
   ): Promise<BoqTotals> {
-    const isIntraState = await this.resolveIsIntraState(projectId);
+    const isIntraState = await this.resolveIsIntraState(
+      projectId,
+      client ?? this.prisma,
+    );
 
     const lineCosts = lines.map((line) => ({
       hsnSacCode: line.hsn_sac_code,
@@ -47,14 +51,13 @@ export class BoqTotalsService {
       (sum, line) => sum + line.taxableAmountInr,
       0,
     );
-    const { cgstInr, sgstInr, igstInr, totalGstInr } =
-      await this.gstCalculator.computeTotals(
-        lineCosts.map((line) => ({
-          hsnSacCode: line.hsnSacCode,
-          taxableAmountInr: line.taxableAmountInr,
-        })),
-        isIntraState,
-      );
+    const inputs = lineCosts.map((line) => ({
+      hsnSacCode: line.hsnSacCode,
+      taxableAmountInr: line.taxableAmountInr,
+    }));
+    const { cgstInr, sgstInr, igstInr, totalGstInr } = client
+      ? await this.gstCalculator.computeTotals(inputs, isIntraState, client)
+      : await this.gstCalculator.computeTotals(inputs, isIntraState);
 
     return {
       subtotal,
@@ -70,15 +73,18 @@ export class BoqTotalsService {
   // projects.site_state not yet configured) defaults to intra-state — no
   // less accurate than guessing inter-state when there isn't enough data to
   // tell them apart, and it's the more common case day one.
-  private async resolveIsIntraState(projectId: string): Promise<boolean> {
-    const project = await this.prisma.projects.findUnique({
+  private async resolveIsIntraState(
+    projectId: string,
+    client: Pick<PrismaService, 'projects' | 'organizations'>,
+  ): Promise<boolean> {
+    const project = await client.projects.findUnique({
       where: { id: projectId },
       select: { organization_id: true, site_state: true },
     });
     if (!project?.site_state) {
       return true;
     }
-    const organization = await this.prisma.organizations.findUnique({
+    const organization = await client.organizations.findUnique({
       where: { id: project.organization_id },
       select: { state: true },
     });

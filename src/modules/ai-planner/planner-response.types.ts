@@ -57,6 +57,7 @@ export interface PlannerSessionDetail {
   preferences: unknown;
   plan: PlannerPlan | null;
   messages: PlannerMessage[];
+  messageWindow: { limit: number; hasEarlier: boolean };
 }
 
 export interface PlannerChatResponse {

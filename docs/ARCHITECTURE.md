@@ -6,19 +6,19 @@ This document explains how the codebase is structured, the principles behind tha
 
 ## 1. Tech Stack
 
-| Concern         | Choice                      | Notes                                                                      |
-| --------------- | --------------------------- | -------------------------------------------------------------------------- |
-| Runtime         | Node.js (v24)               |                                                                            |
-| Framework       | NestJS 11 (Express adapter) |                                                                            |
-| Language        | TypeScript 5                | Strict typing expected                                                     |
-| Database        | PostgreSQL                  |                                                                            |
-| ORM             | Prisma **7**                | `@prisma/adapter-pg` driver adapter; CLI configured via `prisma.config.ts` |
-| Config          | `@nestjs/config` + Joi      | Env validated at boot                                                      |
-| API Docs        | `@nestjs/swagger` (OpenAPI) | Served at `/api/docs`                                                      |
-| HTTP logging    | morgan (`dev` format)       |                                                                            |
-| Package manager | pnpm                        | Do not use npm/yarn                                                        |
-| Lint / Format   | ESLint + Prettier           |                                                                            |
-| Tests           | Jest + Supertest            |                                                                            |
+| Concern         | Choice                                      | Notes                                                                      |
+| --------------- | ------------------------------------------- | -------------------------------------------------------------------------- |
+| Runtime         | Node.js (v24)                               |                                                                            |
+| Framework       | NestJS 11 (Express adapter)                 |                                                                            |
+| Language        | TypeScript 5                                | Strict typing expected                                                     |
+| Database        | PostgreSQL                                  |                                                                            |
+| ORM             | Prisma **7**                                | `@prisma/adapter-pg` driver adapter; CLI configured via `prisma.config.ts` |
+| Config          | `@nestjs/config` + Joi                      | Env validated at boot                                                      |
+| API Docs        | `@nestjs/swagger` (OpenAPI)                 | Served at `/api/docs`                                                      |
+| HTTP logging    | Structured privacy-safe request diagnostics |                                                                            |
+| Package manager | pnpm                                        | Do not use npm/yarn                                                        |
+| Lint / Format   | ESLint + Prettier                           |                                                                            |
+| Tests           | Jest + Supertest                            |                                                                            |
 
 ---
 
@@ -77,7 +77,7 @@ This document explains how the codebase is structured, the principles behind tha
 
 ### Layer responsibilities
 
-**`main.ts`** — application bootstrap only. Logger setup, morgan, Swagger document, port binding. No business logic, no feature wiring.
+**`main.ts`** — application bootstrap only. Logger setup, request correlation, Swagger document, port binding. No business logic, no feature wiring.
 
 **`app.module.ts`** — a composition root. It imports `ConfigModule`, `PrismaModule`, and feature modules. It must stay this small:
 
@@ -106,7 +106,7 @@ Every request flows through this pipeline; know it when debugging:
 
 ```
 HTTP request
-  → morgan (access log)
+  → request diagnostics (server correlation ID; fixed route/status/duration)
   → routing
   → Global guards (AuthGuard, organization RBAC, project RBAC)
   → DTO binding (@Body/@Param)
@@ -140,7 +140,7 @@ Controller
 
 ## 4. Configuration System
 
-The rule is simple: **the only file in the repo allowed to read `process.env` is `src/config/app.config.ts`.**
+Inside production `src/`, only `src/config/app.config.ts` reads environment values. Prisma tooling and explicitly isolated CLI/test fixtures are documented exceptions; fixture tools never load application .env or accept shared/remote databases.
 
 Flow:
 
@@ -293,3 +293,7 @@ Copy the shape of `src/modules/users/`:
   [technical debt tracker](exec-plans/tech-debt-tracker.md).
 
 When you pick up one of these, update this document in the same PR.
+
+## Internal workflow additions (2026-10-31)
+
+The composition root now includes project-workflows, contractors, service-packages and operations modules. Their [product contracts](product-specs/remaining-workflows.md) distinguish actual manual records from external activation. Private account export streams bounded pages. Diagnostic helpers live in infrastructure/diagnostics; storage wrappers report fixed failure signals without file keys. [Workflow acceptance](testing/workflow-acceptance.md) includes disposable PostgreSQL and provider-free browser paths.

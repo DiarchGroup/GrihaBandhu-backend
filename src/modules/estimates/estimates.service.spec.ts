@@ -71,8 +71,13 @@ function serviceWith(overrides: {
   boqTotals?: BoqTotalsService;
   floorPlanEstimator?: FloorPlanEstimatorService;
 }) {
-  const auditRecord = jest.fn();
-  const audit = { record: auditRecord } as unknown as AuditLogService;
+  const auditRecord = jest
+    .fn<Promise<void>, [Parameters<AuditLogService['record']>[0]]>()
+    .mockResolvedValue(undefined);
+  const audit = {
+    record: (input: Parameters<AuditLogService['record']>[0]) =>
+      auditRecord(input),
+  } as unknown as AuditLogService;
   const getAccessibleProject =
     overrides.getAccessibleProject ?? jest.fn().mockResolvedValue(PROJECT);
   const projectAccessResolver = {
@@ -84,7 +89,41 @@ function serviceWith(overrides: {
     findOne: findOneMaterial,
     findAll: jest.fn().mockResolvedValue([]),
   } as unknown as MaterialsService;
-  const prisma = (overrides.prisma ?? {}) as unknown as PrismaService;
+  const source = overrides.prisma ?? {};
+  const defaults = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    projects: { findUniqueOrThrow: jest.fn().mockResolvedValue(PROJECT) },
+    estimates: { findMany: jest.fn().mockResolvedValue([]) },
+  };
+  const merge = (extra: Record<string, unknown> = {}) => {
+    const result: Record<string, unknown> = {
+      ...defaults,
+      ...source,
+      ...extra,
+    };
+    for (const key of new Set([
+      ...Object.keys(defaults),
+      ...Object.keys(source),
+      ...Object.keys(extra),
+    ])) {
+      const a: unknown = (defaults as Record<string, unknown>)[key];
+      const b = source[key];
+      const c = extra[key];
+      if ([a, b, c].some((value) => value && typeof value === 'object'))
+        result[key] = { ...(a as object), ...(b as object), ...(c as object) };
+    }
+    return result;
+  };
+  const base = merge();
+  const supplied = source.$transaction as
+    | ((
+        run: (tx: Record<string, unknown>) => Promise<unknown>,
+      ) => Promise<unknown>)
+    | undefined;
+  base.$transaction = (
+    run: (tx: Record<string, unknown>) => Promise<unknown>,
+  ) => (supplied ? supplied((tx) => run(merge(tx))) : run(base));
+  const prisma = base as unknown as PrismaService;
   const boqTotals =
     overrides.boqTotals ??
     ({
@@ -971,6 +1010,7 @@ describe('EstimatesService.approve', () => {
       SCOPE,
       expect.objectContaining({ amountInr: 1180 }),
       'user_1',
+      expect.anything(),
     );
   });
 });

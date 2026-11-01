@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -141,23 +142,26 @@ describe('LocalDiskStorage', () => {
     const logged: string[] = [];
     const storageInCwd = makeStorage(inside, 'production');
     jest
-      .spyOn(storageInCwd['logger'], 'error')
+      .spyOn(Logger.prototype, 'log')
       .mockImplementation((message) => logged.push(String(message)));
 
     await storageInCwd.onModuleInit();
 
-    expect(logged.join('\n')).toContain('inside the working directory');
+    expect(logged.join('\n')).toContain('checkout_relative_root');
+    expect(logged.join('\n')).not.toContain(inside);
+    jest.restoreAllMocks();
   });
 
   it('stays quiet for a production root outside the working directory', async () => {
     const logged: string[] = [];
     const storageOutside = makeStorage(root, 'production');
     jest
-      .spyOn(storageOutside['logger'], 'error')
+      .spyOn(Logger.prototype, 'log')
       .mockImplementation((message) => logged.push(String(message)));
 
     await storageOutside.onModuleInit();
 
     expect(logged).toEqual([]);
+    jest.restoreAllMocks();
   });
 });

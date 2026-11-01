@@ -26,8 +26,12 @@ export class MaterialsService {
     private readonly auditLogService: AuditLogService,
   ) {}
 
-  findAll(category?: string, viewer?: MaterialViewer): Promise<materials[]> {
-    return this.prisma.materials.findMany({
+  findAll(
+    category?: string,
+    viewer?: MaterialViewer,
+    client: Pick<PrismaService, 'materials'> = this.prisma,
+  ): Promise<materials[]> {
+    return client.materials.findMany({
       where: {
         ...this.visibilityWhere(viewer),
         ...(category ? { category } : {}),
@@ -36,8 +40,12 @@ export class MaterialsService {
     });
   }
 
-  async findOne(id: string, viewer?: MaterialViewer): Promise<materials> {
-    const material = await this.prisma.materials.findFirst({
+  async findOne(
+    id: string,
+    viewer?: MaterialViewer,
+    client: Pick<PrismaService, 'materials'> = this.prisma,
+  ): Promise<materials> {
+    const material = await client.materials.findFirst({
       where: { id, ...this.visibilityWhere(viewer) },
     });
     if (!material) {

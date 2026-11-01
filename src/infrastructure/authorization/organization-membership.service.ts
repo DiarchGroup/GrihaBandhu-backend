@@ -21,6 +21,33 @@ export class OrganizationMembershipService {
     );
   }
 
+  // Revalidate current organization permissions for asynchronous work. Role
+  // display names are insufficient: custom WorkOS roles can carry the grant.
+  async hasPermission(
+    userId: string,
+    organizationId: string,
+    permission: string,
+  ): Promise<boolean> {
+    const memberships =
+      await this.workos.userManagement.listOrganizationMemberships({
+        userId,
+        organizationId,
+      });
+    const slugs = new Set(
+      memberships.data
+        .filter((item) => item.status === 'active')
+        .flatMap((item) =>
+          [item.role, ...(item.roles ?? [])].map((role) => role.slug),
+        ),
+    );
+    const roles = await Promise.all(
+      [...slugs].map((slug) =>
+        this.workos.authorization.getOrganizationRole(organizationId, slug),
+      ),
+    );
+    return roles.some((role) => role.permissions.includes(permission));
+  }
+
   // WorkOS is the source of truth for who belongs to an organization and
   // with which role — the local user_org_roles table is not written at runtime.
   async listActiveMembers(

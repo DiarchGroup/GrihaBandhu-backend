@@ -7,8 +7,21 @@ import { GstRatesService } from './gst-rates.service';
 function serviceWith(prisma: Partial<Record<string, unknown>>) {
   const auditRecord = jest.fn();
   const audit = { record: auditRecord } as unknown as AuditLogService;
+  const transaction = {
+    ...prisma,
+    gst_rates: {
+      findFirst: jest.fn(),
+      ...(prisma.gst_rates as Record<string, unknown>),
+    },
+    $queryRaw: jest.fn(),
+  };
   const service = new GstRatesService(
-    prisma as unknown as PrismaService,
+    {
+      ...prisma,
+      $transaction: jest.fn((work: (tx: unknown) => unknown) =>
+        work(transaction),
+      ),
+    } as unknown as PrismaService,
     audit,
   );
   return { service, auditRecord };
@@ -37,6 +50,25 @@ describe('GstRatesService', () => {
       [Prisma.gst_ratesFindManyArgs],
     ];
     expect(findManyArgs.where).toEqual({});
+  });
+
+  it('repeated current rate submissions do not create history or audit entries', async () => {
+    const current = { id: 'current', rate_percent: 18 };
+    const create = jest.fn();
+    const updateMany = jest.fn();
+    const { service, auditRecord } = serviceWith({
+      gst_rates: {
+        findFirst: jest.fn().mockResolvedValue(current),
+        create,
+        updateMany,
+      },
+    });
+    expect(await service.create({ hsnSacCode: '2523', ratePercent: 18 })).toBe(
+      current,
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(auditRecord).not.toHaveBeenCalled();
   });
 
   it('404s when the id does not exist', async () => {
@@ -82,6 +114,9 @@ describe('GstRatesService', () => {
       expect.objectContaining({
         action: 'gst_rate.create',
         resourceId: 'gst_rate_1',
+      }),
+      expect.objectContaining({
+        gst_rates: expect.objectContaining({ updateMany, create }) as unknown,
       }),
     );
     expect(result).toBe(created);

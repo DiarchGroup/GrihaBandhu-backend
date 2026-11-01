@@ -2,62 +2,62 @@ generator client {
   provider     = "prisma-client"
   output       = "../src/generated/prisma"
   moduleFormat = "cjs"
-} 
+}
 
 datasource db {
   provider = "postgresql"
 }
 
 model boq_lines {
-  id            String     @id
-  project_id    String
-  material_id   String?
-  estimate_id   String?
-  label         String
-  category      String
-  quantity      Float
-  unit_rate_inr Int
-  unit          String
+  id                      String     @id
+  project_id              String
+  material_id             String?
+  estimate_id             String?
+  label                   String
+  category                String
+  quantity                Float
+  unit_rate_inr           Int
+  unit                    String
   // Existing rows default to APPROVED so today's GET /boq totals keep
   // including every pre-existing line unchanged. Only estimate draft items
   // (Phase 2) are created as DRAFT, and stay out of buildBoqResponse()'s
   // totals until an estimate is approved (Phase 6).
-  status        String     @default("APPROVED")
+  status                  String     @default("APPROVED")
   // Itemized cost inputs (Phase 3). All default to 0 so existing lines'
   // taxable_amount recomputes identically to quantity * unit_rate_inr.
-  wastage_percent     Int      @default(0)
-  margin_percent      Int      @default(0)
-  discount_percent    Int      @default(0)
+  wastage_percent         Int        @default(0)
+  margin_percent          Int        @default(0)
+  discount_percent        Int        @default(0)
   // Snapshot of the last calculation, written by BoqCalculatorService
   // whenever a line's cost inputs change. Not read for live totals (those
   // are always recomputed fresh — see BoqService.buildBoqResponse) so a
   // NULL value on a pre-existing row is harmless; this is forward
   // preparation for Phase 6's "lock rate snapshots on approval."
-  calculation_version Int      @default(1)
-  rate_snapshot_json  Json?
+  calculation_version     Int        @default(1)
+  rate_snapshot_json      Json?
   // Takeoff provenance for planner-generated estimate lines. Existing/manual
   // rows keep the defaults and need no backfill.
-  raw_quantity           Float?
-  effective_quantity     Float?
-  assembly_code          String?
-  source_category        String?
-  confidence_class       String     @default("DIRECT")
-  line_source            String     @default("MANUAL")
-  formula_version        Int        @default(1)
+  raw_quantity            Float?
+  effective_quantity      Float?
+  assembly_code           String?
+  source_category         String?
+  confidence_class        String     @default("DIRECT")
+  line_source             String     @default("MANUAL")
+  formula_version         Int        @default(1)
   calculation_inputs_json Json?
-  is_provisional         Boolean    @default(false)
-  override_reason        String?
-  taxable_amount_inr  Int?
+  is_provisional          Boolean    @default(false)
+  override_reason         String?
+  taxable_amount_inr      Int?
   // Copied from materials.hsn_sac_code at creation for a catalog pick, or
   // staff-supplied for a free-text custom item (Phase 4). Null means GST
   // falls back to the flat rate — see GstCalculatorService.
-  hsn_sac_code  String?
-  sort_order    Int        @default(0)
-  created_at    DateTime   @default(now())
-  updated_at    DateTime   @updatedAt
-  materials     materials? @relation(fields: [material_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  projects      projects   @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  estimates     estimates? @relation(fields: [estimate_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  hsn_sac_code            String?
+  sort_order              Int        @default(0)
+  created_at              DateTime   @default(now())
+  updated_at              DateTime   @updatedAt
+  materials               materials? @relation(fields: [material_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  projects                projects   @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estimates               estimates? @relation(fields: [estimate_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   @@index([project_id, sort_order])
   @@index([estimate_id, sort_order])
@@ -69,37 +69,37 @@ model boq_lines {
 // everything created in Phase 2; the column exists now so later phases are
 // additive, not a rewrite.
 model estimates {
-  id          String    @id
-  project_id  String
-  version     Int       @default(1)
-  status      String    @default("DRAFT")
-  approved_by String?
-  approved_at DateTime?
-  source_type             String    @default("MANUAL")
-  planner_session_id      String?
-  design_revision         String?
-  estimate_level          String    @default("PRELIMINARY")
-  input_hash              String?
-  input_snapshot_json     Json?
-  assumptions_json        Json?
-  rate_book_version       String?
-  calculation_version     Int       @default(1)
-  confidence_summary_json Json?
-  cost_low_inr            Int?
+  id                       String                     @id
+  project_id               String
+  version                  Int                        @default(1)
+  status                   String                     @default("DRAFT")
+  approved_by              String?
+  approved_at              DateTime?
+  source_type              String                     @default("MANUAL")
+  planner_session_id       String?
+  design_revision          String?
+  estimate_level           String                     @default("PRELIMINARY")
+  input_hash               String?
+  input_snapshot_json      Json?
+  assumptions_json         Json?
+  rate_book_version        String?
+  calculation_version      Int                        @default(1)
+  confidence_summary_json  Json?
+  cost_low_inr             Int?
   cost_high_inr            Int?
-  exclusions_json         Json?
-  generated_at            DateTime?
-  published_by            String?
-  published_at            DateTime?
-  created_at  DateTime  @default(now())
-  updated_at  DateTime  @updatedAt
-  projects    projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  boq_lines   boq_lines[]
-  estimate_versions estimate_versions[]
+  exclusions_json          Json?
+  generated_at             DateTime?
+  published_by             String?
+  published_at             DateTime?
+  created_at               DateTime                   @default(now())
+  updated_at               DateTime                   @updatedAt
+  projects                 projects                   @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  boq_lines                boq_lines[]
+  estimate_versions        estimate_versions[]
   estimate_change_requests estimate_change_requests[]
 
-  @@index([project_id, status])
   @@unique([project_id, input_hash])
+  @@index([project_id, status])
 }
 
 // A client's (or PM's) "not yet" branch on an estimate (spec 4.3 row 6,
@@ -134,7 +134,8 @@ model estimate_change_requests {
 // estimates.version, which counts separate draft/approved estimate cycles
 // per project.
 model estimate_versions {
-  id                  String   @id
+  project_proposals   project_proposals[]
+  id                  String              @id
   project_id          String
   estimate_id         String
   snapshot_version    Int
@@ -149,65 +150,65 @@ model estimate_versions {
   assumptions_json    Json?
   rate_book_version   String?
   calculation_version Int?
-  created_at          DateTime @default(now())
+  created_at          DateTime            @default(now())
   created_by          String?
-  projects            projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  estimates           estimates @relation(fields: [estimate_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  projects            projects            @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  estimates           estimates           @relation(fields: [estimate_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([estimate_id, snapshot_version])
 }
 
 model contact_messages {
-  id              String   @id
-  name            String
-  phone           String
-  email           String?
-  city            String?
-  plot_size       String?
-  help_type       String
-  message         String?
-  created_at      String
-  source          String   @default("legacy")
-  intent          String   @default("unspecified")
-  timeframe       String?
-  consent_to_contact Boolean @default(false)
-  idempotency_key String?  @unique
-  capture_hash    String?
-  updated_at      DateTime @default(now()) @updatedAt
-  events          contact_events[]
+  id                 String           @id
+  name               String
+  phone              String
+  email              String?
+  city               String?
+  plot_size          String?
+  help_type          String
+  message            String?
+  created_at         String
+  source             String           @default("legacy")
+  intent             String           @default("unspecified")
+  timeframe          String?
+  consent_to_contact Boolean          @default(false)
+  idempotency_key    String?          @unique
+  capture_hash       String?
+  updated_at         DateTime         @default(now()) @updatedAt
+  events             contact_events[]
 
-  crm_delivery    contact_crm_outbox?
+  crm_delivery contact_crm_outbox?
 
   @@index([created_at])
 }
 
 // Durable intake handoff; sales stage, owner and next action belong to Diarch360.
 model contact_crm_outbox {
-  id              String   @id
-  contact_id      String   @unique
-  status          String   @default("pending")
-  attempts        Int      @default(0)
+  id              String           @id
+  contact_id      String           @unique
+  status          String           @default("pending")
+  attempts        Int              @default(0)
   lease_until     DateTime?
   lease_token     String?
   crm_lead_id     String?
   last_error_code String?
-  created_at      DateTime @default(now())
-  updated_at      DateTime @default(now()) @updatedAt
+  created_at      DateTime         @default(now())
+  updated_at      DateTime         @default(now()) @updatedAt
   contact         contact_messages @relation(fields: [contact_id], references: [id], onDelete: Cascade)
 
   @@index([status, created_at])
 }
 
 model contact_events {
-  id          String   @id
+  id          String           @id
   contact_id  String
   actor_id    String?
   action      String
   before_json Json?
   after_json  Json
-  created_at  DateTime @default(now())
+  created_at  DateTime         @default(now())
   contact     contact_messages @relation(fields: [contact_id], references: [id], onDelete: Cascade)
-  actor       users? @relation("contact_actor", fields: [actor_id], references: [id], onDelete: SetNull)
+  actor       users?           @relation("contact_actor", fields: [actor_id], references: [id], onDelete: SetNull)
 
   @@index([contact_id, created_at])
 }
@@ -227,26 +228,29 @@ model design_documents {
 
 model design_revisions {
   requested_by String?
-  reviewed_by String?
-  review_note String?
-  reviewed_at DateTime?
-
-  @@index([project_id, created_at])
-  id           String   @id
+  reviewed_by  String?
+  review_note  String?
+  reviewed_at  DateTime?
+  id           String    @id
   project_id   String
   drawing_type String
   details      String
   status       String
   created_at   String
-  projects     projects @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  projects     projects  @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([project_id, created_at])
 }
 
 model franchise_applications {
-  id         String  @id
-  name       String
-  phone      String
-  city       String?
-  created_at String
+  request_key String?            @unique
+  input_hash  String?
+  review      franchise_reviews?
+  id          String             @id
+  name        String
+  phone       String
+  city        String?
+  created_at  String
 }
 
 model materials {
@@ -274,11 +278,11 @@ model materials {
 // workflow. organization_id is required, not nullable: unlike materials,
 // suppliers has no shared/platform-wide concept in the spec.
 model suppliers {
-  id              String      @id
+  id              String        @id
   organization_id String
   name            String
-  contact_info    String      @default("")
-  created_at      DateTime    @default(now())
+  contact_info    String        @default("")
+  created_at      DateTime      @default(now())
   materials       materials[]
   organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
@@ -304,7 +308,7 @@ model material_rates {
 // Administratively imported, immutable estimating rate books. Estimation never
 // calls government or supplier sites live; only approved dated rows are read.
 model estimate_rate_books {
-  id              String   @id
+  id              String                @id
   organization_id String
   project_id      String?
   version         String
@@ -314,7 +318,7 @@ model estimate_rate_books {
   effective_to    DateTime?
   approved_by     String?
   approved_at     DateTime
-  created_at      DateTime @default(now())
+  created_at      DateTime              @default(now())
   items           estimate_rate_items[]
 
   @@unique([organization_id, version])
@@ -403,6 +407,7 @@ model planner_messages {
 }
 
 model planner_sessions {
+  last_job_id      String?
   id               String           @id
   project_id       String
   preferences_json String
@@ -421,6 +426,7 @@ model planner_sessions {
 // imageId -> planner_sessions.project_id -> ProjectAccessResolver, which reuses
 // the existing scope helper instead of a denormalized column that can drift.
 model planner_images {
+  job_id           String?
   id               String           @id
   session_id       String
   floor            String
@@ -450,78 +456,89 @@ model project_team {
 }
 
 model projects {
-  id                 String               @id
-  organization_id    String
-  customer_name      String
-  project_name       String
-  location           String
-  progress_percent   Int
-  days_on_site       Int
-  days_remaining     Int
-  amount_paid_inr    Int
-  total_budget_inr   Int
-  last_updated_at    String
-  alert_text         String
+  contractor_plans         contractor_plans[]
+  project_consultations    project_consultations[]
+  project_proposals        project_proposals[]
+  project_documents        project_documents[]
+  planner_jobs             planner_jobs[]
+  id                       String                     @id
+  organization_id          String
+  customer_name            String
+  project_name             String
+  location                 String
+  progress_percent         Int
+  days_on_site             Int
+  days_remaining           Int
+  amount_paid_inr          Int
+  total_budget_inr         Int
+  last_updated_at          String
+  alert_text               String
   // Manually set by an org admin via the "Set status" action — see
   // PROJECT_STATUSES for the fixed set of legal values. Not derived from
   // progress/budget/schedule.
-  status             String               @default("In Progress")
+  status                   String                     @default("In Progress")
   // Separate from project lifecycle status: project classification is server-
   // controlled and indicates whether the project is a normal org-owned project
   // or a demo/onboarding project created via OTP.
-  project_type       ProjectType          @default(REGULAR)
+  project_type             ProjectType                @default(REGULAR)
   // Optional project schedule. Set together (both or neither) — when both
   // are present, days_on_site/days_remaining/total duration are derived from
   // them rather than taken from the manually-entered columns above.
-  start_date         DateTime?            @db.Date
-  end_date           DateTime?            @db.Date
+  start_date               DateTime?                  @db.Date
+  end_date                 DateTime?                  @db.Date
   // Place of supply for GST intra-/inter-state determination (Phase 4) —
   // the project's physical site location, not the billing organization's
   // registered address.
-  site_state         String?
-  organizations      organizations        @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  boq_lines          boq_lines[]
-  estimates          estimates[]
-  estimate_versions  estimate_versions[]
+  site_state               String?
+  organizations            organizations              @relation(fields: [organization_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  boq_lines                boq_lines[]
+  estimates                estimates[]
+  estimate_versions        estimate_versions[]
   estimate_change_requests estimate_change_requests[]
-  design_documents   design_documents[]
-  design_revisions   design_revisions[]
-  milestones         milestones[]
-  payment_intents    payment_intents[]
-  payment_milestones payment_milestones[]
-  planner_sessions   planner_sessions[]
-  project_team       project_team[]
-  receipts           receipts[]
-  site_activity_logs site_activity_logs[]
-  site_cameras       site_cameras[]
-  site_logs          site_logs[]
-  user_project_roles user_project_roles[]
-  project_invitations project_invitations[]
-  audit_logs         audit_logs[]
-  user_sessions      user_sessions[]
-  user_activity_events user_activity_events[]
+  design_documents         design_documents[]
+  design_revisions         design_revisions[]
+  milestones               milestones[]
+  payment_intents          payment_intents[]
+  payment_milestones       payment_milestones[]
+  planner_sessions         planner_sessions[]
+  project_team             project_team[]
+  receipts                 receipts[]
+  site_activity_logs       site_activity_logs[]
+  site_cameras             site_cameras[]
+  site_logs                site_logs[]
+  user_project_roles       user_project_roles[]
+  project_invitations      project_invitations[]
+  audit_logs               audit_logs[]
+  user_sessions            user_sessions[]
+  user_activity_events     user_activity_events[]
 
   @@index([organization_id])
 }
 
 model organizations {
-  id         String       @id
-  name       String
+  contractor_roster     contractor_roster[]
+  contractor_plans      contractor_plans[]
+  project_consultations project_consultations[]
+  project_proposals     project_proposals[]
+  project_documents     project_documents[]
+  planner_jobs          planner_jobs[]
+  id                    String                  @id
+  name                  String
   // Supplier's registered state for GST intra-/inter-state determination
   // (Phase 4) — compared against the project's site_state.
-  state      String?
-  created_at DateTime     @default(now())
-  updated_at DateTime     @updatedAt
-  projects   projects[]
-  audit_logs audit_logs[]
-  user_sessions user_sessions[]
-  user_activity_events user_activity_events[]
-  materials  materials[]
-  suppliers  suppliers[]
+  state                 String?
+  created_at            DateTime                @default(now())
+  updated_at            DateTime                @updatedAt
+  projects              projects[]
+  audit_logs            audit_logs[]
+  user_sessions         user_sessions[]
+  user_activity_events  user_activity_events[]
+  materials             materials[]
+  suppliers             suppliers[]
 }
 
 model audit_logs {
-  id              String    @id
+  id              String   @id
   actor_user_id   String?
   organization_id String?
   project_id      String?
@@ -531,7 +548,7 @@ model audit_logs {
   before_json     Json?
   after_json      Json?
   ip_address      String?
-  created_at      DateTime  @default(now())
+  created_at      DateTime @default(now())
 
   users         users?         @relation(fields: [actor_user_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
   organizations organizations? @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
@@ -624,9 +641,9 @@ model roles {
   description String
   scope       RoleScope
 
-  role_permissions   role_permissions[]
-  user_org_roles     user_org_roles[]
-  user_project_roles user_project_roles[]
+  role_permissions    role_permissions[]
+  user_org_roles      user_org_roles[]
+  user_project_roles  user_project_roles[]
   project_invitations project_invitations[]
 }
 
@@ -739,18 +756,23 @@ model platform_admins {
 }
 
 model users {
-  id         String   @id
-  email      String   @unique
-  name       String?
-  phone      String?
-  created_at DateTime @default(now())
-  updated_at DateTime @updatedAt
+  account_erasure_requests account_erasure_requests[]
+  in_app_notifications     Boolean                    @default(true)
+  analytics_enabled        Boolean                    @default(true)
+  user_notifications       user_notifications[]
+  planner_jobs             planner_jobs[]
+  id                       String                     @id
+  email                    String                     @unique
+  name                     String?
+  phone                    String?
+  created_at               DateTime                   @default(now())
+  updated_at               DateTime                   @updatedAt
   // Whether the user has chosen to skip the landing/welcome page.
   // Default false so existing users keep seeing the landing page until
   // they explicitly opt out.
-  skip_landing_page Boolean  @default(false)
+  skip_landing_page        Boolean                    @default(false)
 
-  contact_events       contact_events[] @relation("contact_actor")
+  contact_events       contact_events[]       @relation("contact_actor")
   user_org_roles       user_org_roles[]
   user_project_roles   user_project_roles[]
   permission_overrides permission_overrides[]
@@ -762,26 +784,26 @@ model users {
 }
 
 model user_sessions {
-  id                  String    @id
-  user_id             String
-  organization_id      String?
-  project_id           String?
-  is_active            Boolean   @default(true)
-  session_started_at   DateTime  @default(now())
-  last_activity_at     DateTime  @default(now())
-  session_ended_at     DateTime?
-  ended_reason         String?
-  last_page            String?
-  last_module          String?
-  last_event_type      String?
-  last_event_name      String?
-  user_agent           String?
-  ip_address           String?
-  created_at           DateTime  @default(now())
+  id                 String    @id
+  user_id            String
+  organization_id    String?
+  project_id         String?
+  is_active          Boolean   @default(true)
+  session_started_at DateTime  @default(now())
+  last_activity_at   DateTime  @default(now())
+  session_ended_at   DateTime?
+  ended_reason       String?
+  last_page          String?
+  last_module        String?
+  last_event_type    String?
+  last_event_name    String?
+  user_agent         String?
+  ip_address         String?
+  created_at         DateTime  @default(now())
 
-  users               users               @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  organizations       organizations?      @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  projects            projects?           @relation(fields: [project_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  users                users                  @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  organizations        organizations?         @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  projects             projects?              @relation(fields: [project_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
   user_activity_events user_activity_events[]
 
   @@index([user_id, is_active, last_activity_at])
@@ -792,7 +814,7 @@ model user_sessions {
 }
 
 model user_activity_events {
-  id              String    @id
+  id              String   @id
   session_id      String
   user_id         String
   organization_id String?
@@ -806,12 +828,12 @@ model user_activity_events {
   resource_type   String?
   resource_id     String?
   metadata        Json?
-  created_at      DateTime  @default(now())
+  created_at      DateTime @default(now())
 
-  user_sessions   user_sessions @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  users           users        @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  organizations   organizations? @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
-  projects        projects?    @relation(fields: [project_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  user_sessions user_sessions  @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  users         users          @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  organizations organizations? @relation(fields: [organization_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  projects      projects?      @relation(fields: [project_id], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   @@index([user_id, created_at])
   @@index([session_id, created_at])
@@ -842,4 +864,249 @@ model otp_verifications {
   users users @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([user_id, phone, purpose])
+}
+
+model project_documents {
+  id              String        @id
+  organization_id String
+  project_id      String
+  group_id        String
+  version         Int
+  supersedes_id   String?
+  request_key     String
+  content_hash    String
+  title           String
+  filename        String
+  content_type    String
+  bytes           Int
+  storage_key     String
+  status          String        @default("Pending")
+  created_by      String
+  review_note     String?
+  reviewed_by     String?
+  reviewed_at     DateTime?
+  created_at      DateTime      @default(now())
+  projects        projects      @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  organizations   organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+
+  @@unique([project_id, request_key])
+  @@unique([group_id, version])
+  @@index([organization_id, project_id, created_at])
+}
+
+model user_notifications {
+  id            String    @id
+  user_id       String
+  event_key     String
+  category      String
+  title         String
+  body          String
+  resource_path String
+  read_at       DateTime?
+  created_at    DateTime  @default(now())
+  users         users     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, event_key])
+  @@index([user_id, created_at])
+}
+
+model planner_jobs {
+  id               String        @id
+  organization_id  String
+  project_id       String
+  user_id          String
+  request_key      String
+  input_hash       String
+  kind             String
+  session_id       String
+  payload_json     Json
+  status           String        @default("QUEUED")
+  lease_token      String?
+  lease_expires_at DateTime?
+  attempts         Int           @default(0)
+  result_json      Json?
+  error_code       String?
+  created_at       DateTime      @default(now())
+  started_at       DateTime?
+  finished_at      DateTime?
+  projects         projects      @relation(fields: [project_id], references: [id], onDelete: Cascade)
+  organizations    organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
+  users            users         @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([project_id, user_id, request_key])
+  @@index([status, created_at])
+  @@index([project_id, user_id, created_at])
+}
+
+model request_rate_limits {
+  key_hash      String    @id
+  total_hits    Int
+  expires_at    DateTime  @db.Timestamptz(6)
+  blocked_until DateTime? @db.Timestamptz(6)
+
+  @@index([expires_at])
+}
+
+model project_consultations {
+  id               String        @id
+  organization_id  String
+  project_id       String
+  request_key      String
+  input_hash       String
+  status           String        @default("REQUESTED")
+  requested_at     DateTime?
+  scheduled_at     DateTime?
+  duration_minutes Int?
+  timezone         String        @default("UTC")
+  mode             String
+  location         String?
+  note             String
+  attendance       String?
+  assessment_json  Json?
+  revision         Int           @default(0)
+  created_by       String
+  updated_by       String
+  created_at       DateTime      @default(now())
+  updated_at       DateTime      @updatedAt
+  organizations    organizations @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  projects         projects      @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+
+  @@unique([project_id, request_key])
+  @@index([organization_id, project_id, status])
+}
+
+model project_proposals {
+  id                  String            @id
+  organization_id     String
+  project_id          String
+  group_id            String
+  version             Int
+  estimate_version_id String
+  request_key         String
+  input_hash          String
+  title               String
+  scope_text          String
+  exclusions_text     String
+  status              String            @default("DRAFT")
+  decision_note       String?
+  decided_by          String?
+  decided_at          DateTime?
+  revision            Int               @default(0)
+  created_by          String
+  created_at          DateTime          @default(now())
+  updated_at          DateTime          @updatedAt
+  organizations       organizations     @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  projects            projects          @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  estimate_versions   estimate_versions @relation(fields: [estimate_version_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+
+  @@unique([project_id, request_key])
+  @@unique([group_id, version])
+  @@index([organization_id, project_id, created_at])
+}
+
+model franchise_reviews {
+  id                     String                 @id
+  application_id         String                 @unique
+  revision               Int                    @default(0)
+  status                 String                 @default("NEW")
+  note                   String                 @default("")
+  qualification_json     Json?
+  reviewed_by            String?
+  created_at             DateTime               @default(now())
+  updated_at             DateTime               @updatedAt
+  franchise_applications franchise_applications @relation(fields: [application_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+}
+
+model account_erasure_requests {
+  id          String    @id
+  user_id     String
+  request_key String
+  input_hash  String
+  status      String    @default("REQUESTED")
+  reason      String
+  revision    Int       @default(0)
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
+  reviewed_at DateTime?
+  review_note String?
+  reviewed_by String?
+  users       users     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+
+  @@unique([user_id, request_key])
+  @@index([user_id, created_at])
+  @@index([status, created_at])
+}
+
+model contractor_roster {
+  id               String             @id
+  organization_id  String
+  request_key      String
+  input_hash       String
+  name             String
+  trade            String
+  city             String
+  contact_details  String?
+  notes            String?
+  availability     String             @default("UNKNOWN")
+  internal_review  String             @default("NOT_REVIEWED")
+  review_note      String?
+  status           String             @default("ACTIVE")
+  revision         Int                @default(1)
+  created_by       String
+  created_at       DateTime           @default(now()) @db.Timestamptz(3)
+  updated_at       DateTime           @updatedAt @db.Timestamptz(3)
+  organizations    organizations      @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  contractor_plans contractor_plans[]
+
+  @@unique([organization_id, request_key])
+  @@index([organization_id, status, internal_review])
+}
+
+model contractor_plans {
+  id                String            @id
+  organization_id   String
+  project_id        String
+  contractor_id     String
+  request_key       String
+  input_hash        String
+  notes             String?
+  status            String            @default("PLANNED")
+  revision          Int               @default(1)
+  created_by        String
+  cancelled_by      String?
+  cancel_note       String?
+  created_at        DateTime          @default(now()) @db.Timestamptz(3)
+  updated_at        DateTime          @updatedAt @db.Timestamptz(3)
+  cancelled_at      DateTime?         @db.Timestamptz(3)
+  organizations     organizations     @relation(fields: [organization_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  projects          projects          @relation(fields: [project_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+  contractor_roster contractor_roster @relation(fields: [contractor_id], references: [id], onDelete: NoAction, onUpdate: Cascade)
+
+  @@unique([project_id, request_key])
+  @@index([organization_id, project_id, status])
+}
+
+model service_package_versions {
+  id              String    @id
+  group_id        String
+  version         Int
+  status          String    @default("DRAFT")
+  request_key     String    @unique
+  input_hash      String
+  title           String
+  description     String
+  scope_text      String
+  exclusions_text String
+  terms_text      String
+  price_inr       Int?
+  revision        Int       @default(0)
+  approval_note   String?
+  published_by    String?
+  published_at    DateTime?
+  created_by      String
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@unique([group_id, version])
+  @@index([status, created_at])
 }

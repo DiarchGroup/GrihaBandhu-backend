@@ -1,6 +1,37 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
+import { EffectiveAccessResolver } from '../../infrastructure/authorization/effective-access-resolver.service';
 import { UserActionService } from './user-action.service';
+
+function makeService(overrides: Record<string, unknown>) {
+  const prisma = {
+    users: {
+      findUnique: jest.fn().mockResolvedValue({ analytics_enabled: true }),
+    },
+    $queryRaw: jest.fn(),
+    ...overrides,
+  };
+  const transactional = {
+    ...prisma,
+    $transaction: (work: (tx: unknown) => unknown) => work(prisma),
+  };
+  return new UserActionService(
+    transactional as unknown as PrismaService,
+    {
+      getAccessibleProject: jest
+        .fn()
+        .mockResolvedValue({ organization_id: 'org_123' }),
+    } as unknown as ProjectAccessResolver,
+    {
+      hasProjectPermission: jest.fn().mockResolvedValue(true),
+    } as unknown as EffectiveAccessResolver,
+  );
+}
 
 describe('UserActionService', () => {
   const currentUser = {
@@ -35,7 +66,7 @@ describe('UserActionService', () => {
       created_at: new Date('2026-01-01T00:00:00Z'),
     });
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: {
         create,
         update: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
@@ -44,7 +75,7 @@ describe('UserActionService', () => {
         updateMany: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
       },
       user_activity_events: { create: createEvent },
-    } as unknown as PrismaService);
+    });
 
     const result = await service.startSession(currentUser, {
       pagePath: '/projects',
@@ -101,10 +132,10 @@ describe('UserActionService', () => {
       created_at: new Date('2026-01-01T00:01:00Z'),
     });
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: { findUnique, update },
       user_activity_events: { create: createEvent },
-    } as unknown as PrismaService);
+    });
 
     await service.updateSessionActivity(currentUser, {
       sessionId: 'sess_1',
@@ -135,12 +166,12 @@ describe('UserActionService', () => {
       user_id: 'other_user',
     });
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: { findUnique },
       user_activity_events: {
         create: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
       },
-    } as unknown as PrismaService);
+    });
 
     await expect(
       service.updateSessionActivity(currentUser, {
@@ -180,7 +211,7 @@ describe('UserActionService', () => {
     >;
     activityCount.mockResolvedValue(9);
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: {
         findFirst: findFirstSession,
         count: sessionCount,
@@ -189,7 +220,7 @@ describe('UserActionService', () => {
         findFirst: activityFindFirst,
         count: activityCount,
       },
-    } as unknown as PrismaService);
+    });
 
     const summary = await service.getCurrentUserSummary(currentUser);
 
@@ -203,7 +234,7 @@ describe('UserActionService', () => {
     const findUnique = jest.fn() as jest.MockedFunction<() => Promise<unknown>>;
     findUnique.mockResolvedValue(null);
 
-    const service = new UserActionService({
+    const service = makeService({
       user_sessions: {
         findUnique,
         findFirst: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
@@ -211,12 +242,97 @@ describe('UserActionService', () => {
       user_activity_events: {
         create: jest.fn() as jest.MockedFunction<() => Promise<unknown>>,
       },
-    } as unknown as PrismaService);
+    });
 
     await expect(
       service.updateSessionActivity(currentUser, {
         eventType: 'page_view',
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+  it('never reactivates an ended activity session', async () => {
+    const update = jest.fn();
+    const createEvent = jest.fn();
+    const service = makeService({
+      user_sessions: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'ended',
+          user_id: currentUser.id,
+          is_active: false,
+          session_ended_at: new Date(),
+        }),
+        update,
+      },
+      user_activity_events: { create: createEvent },
+    });
+    await expect(
+      service.updateSessionActivity(currentUser, {
+        sessionId: 'ended',
+        eventType: 'page_view',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(update).not.toHaveBeenCalled();
+    expect(createEvent).not.toHaveBeenCalled();
+  });
+  it('does not reuse an ended client-supplied start identifier', async () => {
+    const create = jest.fn();
+    const service = makeService({
+      user_sessions: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'ended',
+          user_id: currentUser.id,
+          is_active: false,
+          session_ended_at: new Date(),
+        }),
+        create,
+      },
+    });
+    await expect(
+      service.startSession(currentUser, { sessionId: 'ended' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(create).not.toHaveBeenCalled();
+  });
+  it('ends a session idempotently without changing its already recorded end time', async () => {
+    const endedAt = new Date('2026-10-01T12:00:00Z');
+    const update = jest.fn();
+    const service = makeService({
+      user_sessions: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'ended',
+          user_id: currentUser.id,
+          is_active: false,
+          session_ended_at: endedAt,
+          ended_reason: 'logout',
+        }),
+        update,
+      },
+    });
+    await expect(
+      service.endSession(currentUser, {
+        sessionId: 'ended',
+        reason: 'window_close',
+      }),
+    ).resolves.toEqual({
+      sessionId: 'ended',
+      endedAt,
+      reason: 'logout',
+      isActive: false,
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+  it('does not rewrite optional history after persisted opt-out', async () => {
+    const update = jest.fn();
+    const findUnique = jest.fn();
+    const service = makeService({
+      users: {
+        findUnique: jest.fn().mockResolvedValue({ analytics_enabled: false }),
+      },
+      user_sessions: { findUnique, update },
+    });
+    await expect(
+      service.endSession(currentUser, { sessionId: 'existing' }),
+    ).resolves.toEqual({ tracking: false, sessionId: null });
+    expect(findUnique).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 });

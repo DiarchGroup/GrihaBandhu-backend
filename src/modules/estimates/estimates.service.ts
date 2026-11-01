@@ -60,26 +60,32 @@ export class EstimatesService {
       scope,
     );
 
-    const version = await this.nextVersion(projectId);
-    const created = await this.prisma.estimates.create({
-      data: {
-        id: `estimate_${randomUUID()}`,
-        project_id: projectId,
-        version,
-      },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`estimate-project:${projectId}`}))::text`;
+      const version = await this.nextVersion(projectId, tx);
+      const created = await tx.estimates.create({
+        data: {
+          id: `estimate_${randomUUID()}`,
+          project_id: projectId,
+          version,
+        },
+      });
 
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.create',
-      resourceType: 'estimates',
-      resourceId: created.id,
-      afterJson: created,
-    });
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'estimate.create',
+          resourceType: 'estimates',
+          resourceId: created.id,
+          afterJson: created,
+        },
+        tx,
+      );
 
-    return created;
+      return created;
+    });
   }
 
   async createFromPlanner(
@@ -121,7 +127,6 @@ export class EstimatesService {
       dto.projectLocation,
       importedRates,
     );
-    const version = await this.nextVersion(projectId);
     const estimateId = `estimate_${randomUUID()}`;
     const generatedAt = new Date();
     const materialById = new Map(
@@ -131,6 +136,32 @@ export class EstimatesService {
 
     try {
       created = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`estimate-project:${projectId}`}))::text`;
+        const repeated = await tx.estimates.findFirst({
+          where: { project_id: projectId, input_hash: inputHash },
+        });
+        if (repeated) return repeated;
+        const version = await this.nextVersion(projectId, tx);
+        const candidates = await tx.estimates.findMany({
+          where: {
+            project_id: projectId,
+            source_type: 'PLANNER',
+            status: {
+              in: [
+                'DRAFT',
+                'GENERATED_DRAFT',
+                'ADMIN_REVIEW',
+                'PUBLISHED',
+                'CHANGES_REQUESTED',
+              ],
+            },
+          },
+          select: { id: true },
+          orderBy: { id: 'asc' },
+        });
+        for (const candidate of candidates)
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`estimate:${candidate.id}`}))::text`;
+
         await tx.estimates.updateMany({
           where: {
             project_id: projectId,
@@ -186,6 +217,24 @@ export class EstimatesService {
             ),
           });
         }
+        await this.auditLogService.record(
+          {
+            actorUserId,
+            organizationId: project.organization_id,
+            projectId,
+            action: 'estimate.generate_from_planner',
+            resourceType: 'estimates',
+            resourceId: estimate.id,
+            afterJson: {
+              plannerSessionId: dto.plannerSessionId,
+              inputHash,
+              lineCount: generated.lines.length,
+              costLowInr: generated.costLowInr,
+              costHighInr: generated.costHighInr,
+            },
+          },
+          tx,
+        );
         return estimate;
       });
     } catch (error) {
@@ -200,22 +249,6 @@ export class EstimatesService {
       }
       throw error;
     }
-
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.generate_from_planner',
-      resourceType: 'estimates',
-      resourceId: created.id,
-      afterJson: {
-        plannerSessionId: dto.plannerSessionId,
-        inputHash,
-        lineCount: generated.lines.length,
-        costLowInr: generated.costLowInr,
-        costHighInr: generated.costHighInr,
-      },
-    });
 
     return this.withTotals(projectId, created);
   }
@@ -255,48 +288,53 @@ export class EstimatesService {
     }
     const projectSpecific = dto.sourceCategory === 'SUPPLIER_QUOTE';
     try {
-      const created = await this.prisma.estimate_rate_books.create({
-        data: {
-          id: `estimate_rate_book_${randomUUID()}`,
-          organization_id: project.organization_id,
-          project_id: projectSpecific ? projectId : null,
-          version: dto.version,
-          source_category: dto.sourceCategory,
-          location: dto.location,
-          effective_date: effectiveDate,
-          effective_to: effectiveTo ?? null,
-          approved_by: actorUserId,
-          approved_at: new Date(),
-          items: {
-            create: dto.items.map((item) => ({
-              id: `estimate_rate_item_${randomUUID()}`,
-              assembly_code: item.assemblyCode,
-              label: item.label,
-              unit: item.unit,
-              source_item_code: item.sourceItemCode,
-              base_rate_inr: Math.round(item.baseRateInr),
-              adjustment_percent: item.adjustmentPercent ?? 0,
-            })),
+      return await this.prisma.$transaction(async (tx) => {
+        const created = await tx.estimate_rate_books.create({
+          data: {
+            id: `estimate_rate_book_${randomUUID()}`,
+            organization_id: project.organization_id,
+            project_id: projectSpecific ? projectId : null,
+            version: dto.version,
+            source_category: dto.sourceCategory,
+            location: dto.location,
+            effective_date: effectiveDate,
+            effective_to: effectiveTo ?? null,
+            approved_by: actorUserId,
+            approved_at: new Date(),
+            items: {
+              create: dto.items.map((item) => ({
+                id: `estimate_rate_item_${randomUUID()}`,
+                assembly_code: item.assemblyCode,
+                label: item.label,
+                unit: item.unit,
+                source_item_code: item.sourceItemCode,
+                base_rate_inr: Math.round(item.baseRateInr),
+                adjustment_percent: item.adjustmentPercent ?? 0,
+              })),
+            },
           },
-        },
-        include: { items: true },
-      });
+          include: { items: true },
+        });
 
-      await this.auditLogService.record({
-        actorUserId,
-        organizationId: project.organization_id,
-        projectId,
-        action: 'estimate.rate_book.import',
-        resourceType: 'estimate_rate_books',
-        resourceId: created.id,
-        afterJson: {
-          version: created.version,
-          sourceCategory: created.source_category,
-          location: created.location,
-          itemCount: created.items.length,
-        },
+        await this.auditLogService.record(
+          {
+            actorUserId,
+            organizationId: project.organization_id,
+            projectId,
+            action: 'estimate.rate_book.import',
+            resourceType: 'estimate_rate_books',
+            resourceId: created.id,
+            afterJson: {
+              version: created.version,
+              sourceCategory: created.source_category,
+              location: created.location,
+              itemCount: created.items.length,
+            },
+          },
+          tx,
+        );
+        return created;
       });
-      return created;
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -342,120 +380,129 @@ export class EstimatesService {
       projectId,
       scope,
     );
-    const estimate = await this.getOwnedOrThrow(projectId, estimateId);
-    this.assertEditable(estimate);
+    return this.estimateTransaction(estimateId, async (tx) => {
+      const estimate = await this.getOwnedOrThrow(projectId, estimateId, tx);
+      this.assertEditable(estimate);
 
-    const isCustom = !dto.materialId;
-    if (
-      isCustom &&
-      (!dto.customLabel ||
-        !dto.customCategory ||
-        !dto.customUnit ||
-        dto.customRateInr === undefined)
-    ) {
-      throw new BadRequestException(
-        'Provide either materialId, or customLabel/customCategory/customUnit/customRateInr together',
-      );
-    }
-    if (
-      !isCustom &&
-      (dto.customLabel ||
-        dto.customCategory ||
-        dto.customUnit ||
-        dto.customRateInr !== undefined)
-    ) {
-      throw new BadRequestException(
-        'Provide either materialId or the custom* fields, not both',
-      );
-    }
+      const isCustom = !dto.materialId;
+      if (
+        isCustom &&
+        (!dto.customLabel ||
+          !dto.customCategory ||
+          !dto.customUnit ||
+          dto.customRateInr === undefined)
+      ) {
+        throw new BadRequestException(
+          'Provide either materialId, or customLabel/customCategory/customUnit/customRateInr together',
+        );
+      }
+      if (
+        !isCustom &&
+        (dto.customLabel ||
+          dto.customCategory ||
+          dto.customUnit ||
+          dto.customRateInr !== undefined)
+      ) {
+        throw new BadRequestException(
+          'Provide either materialId or the custom* fields, not both',
+        );
+      }
 
-    const sortOrder = await this.nextSortOrder(estimateId);
-    const wastagePercent = dto.wastagePercent ?? 0;
-    const marginPercent = dto.marginPercent ?? 0;
-    const discountPercent = dto.discountPercent ?? 0;
+      const sortOrder = await this.nextSortOrder(estimateId, tx);
+      const wastagePercent = dto.wastagePercent ?? 0;
+      const marginPercent = dto.marginPercent ?? 0;
+      const discountPercent = dto.discountPercent ?? 0;
 
-    let created: boq_lines;
-    if (isCustom) {
-      const { taxableAmountInr, calculationVersion, rateSnapshot } =
-        this.boqCalculator.computeLine({
-          quantity: dto.quantity,
-          unitRateInr: dto.customRateInr!,
-          wastagePercent,
-          marginPercent,
-          discountPercent,
+      let created: boq_lines;
+      if (isCustom) {
+        const { taxableAmountInr, calculationVersion, rateSnapshot } =
+          this.boqCalculator.computeLine({
+            quantity: dto.quantity,
+            unitRateInr: dto.customRateInr!,
+            wastagePercent,
+            marginPercent,
+            discountPercent,
+          });
+        created = await tx.boq_lines.create({
+          data: {
+            id: `boq_line_${randomUUID()}`,
+            project_id: projectId,
+            estimate_id: estimateId,
+            status: 'DRAFT',
+            label: dto.customLabel!,
+            category: dto.customCategory!,
+            quantity: dto.quantity,
+            unit_rate_inr: dto.customRateInr!,
+            unit: dto.customUnit!,
+            sort_order: sortOrder,
+            wastage_percent: wastagePercent,
+            margin_percent: marginPercent,
+            discount_percent: discountPercent,
+            taxable_amount_inr: taxableAmountInr,
+            calculation_version: calculationVersion,
+            rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
+            hsn_sac_code: dto.customHsnSacCode,
+          },
         });
-      created = await this.prisma.boq_lines.create({
-        data: {
-          id: `boq_line_${randomUUID()}`,
-          project_id: projectId,
-          estimate_id: estimateId,
-          status: 'DRAFT',
-          label: dto.customLabel!,
-          category: dto.customCategory!,
-          quantity: dto.quantity,
-          unit_rate_inr: dto.customRateInr!,
-          unit: dto.customUnit!,
-          sort_order: sortOrder,
-          wastage_percent: wastagePercent,
-          margin_percent: marginPercent,
-          discount_percent: discountPercent,
-          taxable_amount_inr: taxableAmountInr,
-          calculation_version: calculationVersion,
-          rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
-          hsn_sac_code: dto.customHsnSacCode,
-        },
-      });
-    } else {
-      // Same tenant-visibility rule and server-derivation as
-      // BoqService.addLine — a client-supplied rate/label/category/unit is
-      // never accepted for a catalog pick, only for the custom-item branch
-      // above (see AddEstimateItemDto).
-      const material = await this.materialsService.findOne(dto.materialId!, {
-        organizationId: project.organization_id,
-      });
-      const { taxableAmountInr, calculationVersion, rateSnapshot } =
-        this.boqCalculator.computeLine({
-          quantity: dto.quantity,
-          unitRateInr: material.rate_inr,
-          wastagePercent,
-          marginPercent,
-          discountPercent,
+      } else {
+        // Same tenant-visibility rule and server-derivation as
+        // BoqService.addLine — a client-supplied rate/label/category/unit is
+        // never accepted for a catalog pick, only for the custom-item branch
+        // above (see AddEstimateItemDto).
+        const material = await this.materialsService.findOne(
+          dto.materialId!,
+          {
+            organizationId: project.organization_id,
+          },
+          tx,
+        );
+        const { taxableAmountInr, calculationVersion, rateSnapshot } =
+          this.boqCalculator.computeLine({
+            quantity: dto.quantity,
+            unitRateInr: material.rate_inr,
+            wastagePercent,
+            marginPercent,
+            discountPercent,
+          });
+        created = await tx.boq_lines.create({
+          data: {
+            id: `boq_line_${randomUUID()}`,
+            project_id: projectId,
+            estimate_id: estimateId,
+            status: 'DRAFT',
+            material_id: material.id,
+            label: material.name,
+            category: material.category,
+            quantity: dto.quantity,
+            unit_rate_inr: material.rate_inr,
+            unit: material.unit,
+            sort_order: sortOrder,
+            wastage_percent: wastagePercent,
+            margin_percent: marginPercent,
+            discount_percent: discountPercent,
+            taxable_amount_inr: taxableAmountInr,
+            calculation_version: calculationVersion,
+            rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
+            hsn_sac_code: material.hsn_sac_code,
+          },
         });
-      created = await this.prisma.boq_lines.create({
-        data: {
-          id: `boq_line_${randomUUID()}`,
-          project_id: projectId,
-          estimate_id: estimateId,
-          status: 'DRAFT',
-          material_id: material.id,
-          label: material.name,
-          category: material.category,
-          quantity: dto.quantity,
-          unit_rate_inr: material.rate_inr,
-          unit: material.unit,
-          sort_order: sortOrder,
-          wastage_percent: wastagePercent,
-          margin_percent: marginPercent,
-          discount_percent: discountPercent,
-          taxable_amount_inr: taxableAmountInr,
-          calculation_version: calculationVersion,
-          rate_snapshot_json: rateSnapshot as Prisma.InputJsonValue,
-          hsn_sac_code: material.hsn_sac_code,
-        },
-      });
-    }
+      }
 
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: isCustom ? 'estimate.add_custom_item' : 'estimate.add_item',
-      resourceType: 'boq_lines',
-      resourceId: created.id,
-      afterJson: created,
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: isCustom ? 'estimate.add_custom_item' : 'estimate.add_item',
+          resourceType: 'boq_lines',
+          resourceId: created.id,
+          afterJson: created,
+        },
+        tx,
+      );
+
+      return this.withTotals(projectId, estimate, tx);
     });
-
-    return this.withTotals(projectId, estimate);
   }
 
   async removeItem(
@@ -469,31 +516,36 @@ export class EstimatesService {
       projectId,
       scope,
     );
-    const estimate = await this.getOwnedOrThrow(projectId, estimateId);
-    this.assertEditable(estimate);
+    return this.estimateTransaction(estimateId, async (tx) => {
+      const estimate = await this.getOwnedOrThrow(projectId, estimateId, tx);
+      this.assertEditable(estimate);
 
-    const existing = await this.prisma.boq_lines.findFirst({
-      where: { id: lineId, estimate_id: estimateId },
-    });
-    if (!existing) {
-      throw new NotFoundException(
-        `Item ${lineId} not found in estimate ${estimateId}`,
+      const existing = await tx.boq_lines.findFirst({
+        where: { id: lineId, estimate_id: estimateId },
+      });
+      if (!existing) {
+        throw new NotFoundException(
+          `Item ${lineId} not found in estimate ${estimateId}`,
+        );
+      }
+
+      await tx.boq_lines.delete({ where: { id: lineId } });
+
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'estimate.remove_item',
+          resourceType: 'boq_lines',
+          resourceId: lineId,
+          beforeJson: existing,
+        },
+        tx,
       );
-    }
 
-    await this.prisma.boq_lines.delete({ where: { id: lineId } });
-
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.remove_item',
-      resourceType: 'boq_lines',
-      resourceId: lineId,
-      beforeJson: existing,
+      return this.withTotals(projectId, estimate, tx);
     });
-
-    return this.withTotals(projectId, estimate);
   }
 
   async updateItem(
@@ -508,74 +560,83 @@ export class EstimatesService {
       projectId,
       scope,
     );
-    const estimate = await this.getOwnedOrThrow(projectId, estimateId);
-    this.assertEditable(estimate);
-    const existing = await this.prisma.boq_lines.findFirst({
-      where: { id: lineId, estimate_id: estimateId },
-    });
-    if (!existing) {
-      throw new NotFoundException(
-        `Item ${lineId} not found in estimate ${estimateId}`,
-      );
-    }
+    return this.estimateTransaction(estimateId, async (tx) => {
+      const estimate = await this.getOwnedOrThrow(projectId, estimateId, tx);
+      this.assertEditable(estimate);
+      const existing = await tx.boq_lines.findFirst({
+        where: { id: lineId, estimate_id: estimateId },
+      });
+      if (!existing) {
+        throw new NotFoundException(
+          `Item ${lineId} not found in estimate ${estimateId}`,
+        );
+      }
 
-    const quantity = dto.quantity ?? existing.quantity;
-    const unitRateInr = dto.unitRateInr ?? existing.unit_rate_inr;
-    const wastagePercent = dto.wastagePercent ?? existing.wastage_percent;
-    const marginPercent = dto.marginPercent ?? existing.margin_percent;
-    const discountPercent = dto.discountPercent ?? existing.discount_percent;
-    const calculated = this.boqCalculator.computeLine({
-      quantity,
-      unitRateInr,
-      wastagePercent,
-      marginPercent,
-      discountPercent,
-    });
-    const updated = await this.prisma.boq_lines.update({
-      where: { id: lineId },
-      data: {
+      const quantity = dto.quantity ?? existing.quantity;
+      const unitRateInr = dto.unitRateInr ?? existing.unit_rate_inr;
+      const wastagePercent = dto.wastagePercent ?? existing.wastage_percent;
+      const marginPercent = dto.marginPercent ?? existing.margin_percent;
+      const discountPercent = dto.discountPercent ?? existing.discount_percent;
+      const calculated = this.boqCalculator.computeLine({
         quantity,
-        raw_quantity: quantity,
-        effective_quantity: calculated.effectiveQuantity,
-        unit_rate_inr: unitRateInr,
-        wastage_percent: wastagePercent,
-        margin_percent: marginPercent,
-        discount_percent: discountPercent,
-        taxable_amount_inr: calculated.taxableAmountInr,
-        calculation_version: calculated.calculationVersion,
-        rate_snapshot_json: {
-          ...calculated.rateSnapshot,
-          source: 'ADMIN_OVERRIDE',
-          effectiveAt: new Date().toISOString(),
-          previous: existing.rate_snapshot_json,
+        unitRateInr,
+        wastagePercent,
+        marginPercent,
+        discountPercent,
+      });
+      const updated = await tx.boq_lines.update({
+        where: { id: lineId },
+        data: {
+          quantity,
+          raw_quantity: quantity,
+          effective_quantity: calculated.effectiveQuantity,
+          unit_rate_inr: unitRateInr,
+          wastage_percent: wastagePercent,
+          margin_percent: marginPercent,
+          discount_percent: discountPercent,
+          taxable_amount_inr: calculated.taxableAmountInr,
+          calculation_version: calculated.calculationVersion,
+          rate_snapshot_json: {
+            ...calculated.rateSnapshot,
+            source: 'ADMIN_OVERRIDE',
+            effectiveAt: new Date().toISOString(),
+            previous: existing.rate_snapshot_json,
+          },
+          line_source: 'OVERRIDDEN',
+          override_reason: dto.overrideReason,
+          calculation_inputs_json: {
+            previous: existing.calculation_inputs_json,
+            overrideReason: dto.overrideReason,
+            overriddenBy: actorUserId,
+          },
         },
-        line_source: 'OVERRIDDEN',
-        override_reason: dto.overrideReason,
-        calculation_inputs_json: {
-          previous: existing.calculation_inputs_json,
-          overrideReason: dto.overrideReason,
-          overriddenBy: actorUserId,
-        },
-      },
-    });
-    await this.prisma.estimates.update({
-      where: { id: estimateId },
-      data: { status: 'ADMIN_REVIEW', estimate_level: 'PRELIMINARY' },
-    });
+      });
+      await tx.estimates.update({
+        where: { id: estimateId },
+        data: { status: 'ADMIN_REVIEW', estimate_level: 'PRELIMINARY' },
+      });
 
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.item.override',
-      resourceType: 'boq_lines',
-      resourceId: lineId,
-      beforeJson: existing,
-      afterJson: updated,
-    });
-    return this.withTotals(projectId, {
-      ...estimate,
-      status: 'ADMIN_REVIEW',
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'estimate.item.override',
+          resourceType: 'boq_lines',
+          resourceId: lineId,
+          beforeJson: existing,
+          afterJson: updated,
+        },
+        tx,
+      );
+      return this.withTotals(
+        projectId,
+        {
+          ...estimate,
+          status: 'ADMIN_REVIEW',
+        },
+        tx,
+      );
     });
   }
 
@@ -590,124 +651,142 @@ export class EstimatesService {
       projectId,
       scope,
     );
-    const estimate = await this.getOwnedOrThrow(projectId, estimateId);
-    this.assertEditable(estimate);
-    if (estimate.source_type !== 'PLANNER') {
-      throw new ConflictException(
-        'Only planner-generated estimates can be recalculated',
+    return this.estimateTransaction(estimateId, async (tx) => {
+      const estimate = await this.getOwnedOrThrow(projectId, estimateId, tx);
+      this.assertEditable(estimate);
+      if (estimate.source_type !== 'PLANNER') {
+        throw new ConflictException(
+          'Only planner-generated estimates can be recalculated',
+        );
+      }
+
+      const snapshot = asRecord(estimate.input_snapshot_json);
+      const confirmed = asRecord(snapshot?.confirmed);
+      const savedPlannerSessionId =
+        typeof confirmed?.plannerSessionId === 'string'
+          ? confirmed.plannerSessionId
+          : undefined;
+      const plannerSessionId =
+        dto.plannerSessionId ??
+        estimate.planner_session_id ??
+        savedPlannerSessionId;
+      if (!plannerSessionId) {
+        throw new BadRequestException(
+          'Planner session is required to recalculate',
+        );
+      }
+      const merged = {
+        ...confirmed,
+        ...dto,
+        plannerSessionId,
+      } as unknown as GenerateEstimateFromPlannerDto;
+      await this.getPlannerSessionOrThrow(
+        projectId,
+        merged.plannerSessionId,
+        tx,
       );
-    }
 
-    const snapshot = asRecord(estimate.input_snapshot_json);
-    const confirmed = asRecord(snapshot?.confirmed);
-    const savedPlannerSessionId =
-      typeof confirmed?.plannerSessionId === 'string'
-        ? confirmed.plannerSessionId
-        : undefined;
-    const plannerSessionId =
-      dto.plannerSessionId ??
-      estimate.planner_session_id ??
-      savedPlannerSessionId;
-    if (!plannerSessionId) {
-      throw new BadRequestException(
-        'Planner session is required to recalculate',
+      const catalog = await this.materialsService.findAll(
+        undefined,
+        {
+          organizationId: project.organization_id,
+        },
+        tx,
       );
-    }
-    const merged = {
-      ...confirmed,
-      ...dto,
-      plannerSessionId,
-    } as unknown as GenerateEstimateFromPlannerDto;
-    await this.getPlannerSessionOrThrow(projectId, merged.plannerSessionId);
-
-    const catalog = await this.materialsService.findAll(undefined, {
-      organizationId: project.organization_id,
-    });
-    const importedRates = await this.loadApprovedRates(
-      projectId,
-      project.organization_id,
-      merged.projectLocation,
-    );
-    const generated = this.floorPlanEstimator.estimate(
-      merged,
-      catalog,
-      merged.projectLocation,
-      importedRates,
-    );
-    const overridden = await this.prisma.boq_lines.findMany({
-      where: { estimate_id: estimateId, line_source: 'OVERRIDDEN' },
-      select: { assembly_code: true },
-    });
-    const overriddenCodes = new Set(
-      overridden.map((line) => line.assembly_code).filter(Boolean),
-    );
-    const lines = generated.lines.filter(
-      (line) => !overriddenCodes.has(line.assemblyCode),
-    );
-    const materialById = new Map(
-      catalog.map((material) => [material.id, material]),
-    );
-    const generatedAt = new Date();
-    const inputHash = hashInput(merged);
-
-    await this.prisma.$transaction(async (tx) => {
-      await tx.boq_lines.deleteMany({
-        where: { estimate_id: estimateId, line_source: 'GENERATED' },
+      const importedRates = await this.loadApprovedRates(
+        projectId,
+        project.organization_id,
+        merged.projectLocation,
+        tx,
+      );
+      const generated = this.floorPlanEstimator.estimate(
+        merged,
+        catalog,
+        merged.projectLocation,
+        importedRates,
+      );
+      const overridden = await tx.boq_lines.findMany({
+        where: { estimate_id: estimateId, line_source: 'OVERRIDDEN' },
+        select: { assembly_code: true },
       });
-      const lastRetained = await tx.boq_lines.findFirst({
-        where: { estimate_id: estimateId },
-        orderBy: { sort_order: 'desc' },
-        select: { sort_order: true },
-      });
-      let sortOrder = (lastRetained?.sort_order ?? -1) + 1;
-      for (const line of lines) {
-        await tx.boq_lines.create({
-          data: this.generatedLineData(
-            projectId,
-            estimateId,
-            line,
-            sortOrder++,
-            materialById.get(line.materialId ?? '')?.hsn_sac_code,
-          ),
+      const overriddenCodes = new Set(
+        overridden.map((line) => line.assembly_code).filter(Boolean),
+      );
+      const lines = generated.lines.filter(
+        (line) => !overriddenCodes.has(line.assemblyCode),
+      );
+      const materialById = new Map(
+        catalog.map((material) => [material.id, material]),
+      );
+      const generatedAt = new Date();
+      const inputHash = hashInput(merged);
+
+      {
+        await tx.boq_lines.deleteMany({
+          where: { estimate_id: estimateId, line_source: 'GENERATED' },
+        });
+        const lastRetained = await tx.boq_lines.findFirst({
+          where: { estimate_id: estimateId },
+          orderBy: { sort_order: 'desc' },
+          select: { sort_order: true },
+        });
+        let sortOrder = (lastRetained?.sort_order ?? -1) + 1;
+        for (const line of lines) {
+          await tx.boq_lines.create({
+            data: this.generatedLineData(
+              projectId,
+              estimateId,
+              line,
+              sortOrder++,
+              materialById.get(line.materialId ?? '')?.hsn_sac_code,
+            ),
+          });
+        }
+        await tx.estimates.update({
+          where: { id: estimateId },
+          data: {
+            status: 'ADMIN_REVIEW',
+            estimate_level: 'PRELIMINARY',
+            input_hash: inputHash,
+            input_snapshot_json: {
+              ...snapshot,
+              confirmed: merged,
+            } as unknown as Prisma.InputJsonValue,
+            assumptions_json: generated.assumptions as Prisma.InputJsonValue,
+            confidence_summary_json: generated.confidenceSummary,
+            cost_low_inr: generated.costLowInr,
+            cost_high_inr: generated.costHighInr,
+            exclusions_json: generated.exclusions,
+            rate_book_version: generated.rateBookVersions.join(', '),
+            generated_at: generatedAt,
+            published_by: null,
+            published_at: null,
+          },
         });
       }
-      await tx.estimates.update({
-        where: { id: estimateId },
-        data: {
-          status: 'ADMIN_REVIEW',
-          estimate_level: 'PRELIMINARY',
-          input_hash: inputHash,
-          input_snapshot_json: {
-            ...snapshot,
-            confirmed: merged,
-          } as unknown as Prisma.InputJsonValue,
-          assumptions_json: generated.assumptions as Prisma.InputJsonValue,
-          confidence_summary_json: generated.confidenceSummary,
-          cost_low_inr: generated.costLowInr,
-          cost_high_inr: generated.costHighInr,
-          exclusions_json: generated.exclusions,
-          rate_book_version: generated.rateBookVersions.join(', '),
-          generated_at: generatedAt,
-          published_by: null,
-          published_at: null,
-        },
-      });
-    });
 
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.recalculate',
-      resourceType: 'estimates',
-      resourceId: estimateId,
-      afterJson: {
-        generatedLineCount: lines.length,
-        retainedOverrideCount: overriddenCodes.size,
-        inputHash,
-      },
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'estimate.recalculate',
+          resourceType: 'estimates',
+          resourceId: estimateId,
+          afterJson: {
+            generatedLineCount: lines.length,
+            retainedOverrideCount: overriddenCodes.size,
+            inputHash,
+          },
+        },
+        tx,
+      );
+      return this.withTotals(
+        projectId,
+        await this.getOwnedOrThrow(projectId, estimateId, tx),
+        tx,
+      );
     });
-    return this.findOne(projectId, scope, estimateId);
   }
 
   async publish(
@@ -720,65 +799,73 @@ export class EstimatesService {
       projectId,
       scope,
     );
-    const estimate = await this.getOwnedOrThrow(projectId, estimateId);
-    this.assertEditable(estimate);
-    const items = await this.itemsFor(estimateId);
-    if (!items.length) {
-      throw new BadRequestException('Add at least one item before publishing');
-    }
-    const openRequest = await this.prisma.estimate_change_requests.findFirst({
-      where: { estimate_id: estimateId, status: 'OPEN' },
-    });
-    if (openRequest) {
-      throw new ConflictException(
-        `Resolve change request ${openRequest.id} before publishing`,
-      );
-    }
+    return this.estimateTransaction(estimateId, async (tx) => {
+      const estimate = await this.getOwnedOrThrow(projectId, estimateId, tx);
+      this.assertEditable(estimate);
+      const items = await this.itemsFor(estimateId, tx);
+      if (!items.length) {
+        throw new BadRequestException(
+          'Add at least one item before publishing',
+        );
+      }
+      const openRequest = await tx.estimate_change_requests.findFirst({
+        where: { estimate_id: estimateId, status: 'OPEN' },
+      });
+      if (openRequest) {
+        throw new ConflictException(
+          `Resolve change request ${openRequest.id} before publishing`,
+        );
+      }
 
-    const version = await this.createVersion(
-      projectId,
-      scope,
-      estimateId,
-      actorUserId,
-    );
-    const publishedAt = new Date();
-    const claimed = await this.prisma.estimates.updateMany({
-      where: { id: estimateId, status: estimate.status },
-      data: {
+      const version = await this.createVersion(
+        projectId,
+        scope,
+        estimateId,
+        actorUserId,
+        tx,
+      );
+      const publishedAt = new Date();
+      const claimed = await tx.estimates.updateMany({
+        where: { id: estimateId, status: estimate.status },
+        data: {
+          status: 'PUBLISHED',
+          estimate_level: 'VERIFIED',
+          published_by: actorUserId,
+          published_at: publishedAt,
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException(
+          `Estimate ${estimateId} changed while it was being published`,
+        );
+      }
+      const published = {
+        ...estimate,
         status: 'PUBLISHED',
         estimate_level: 'VERIFIED',
-        published_by: actorUserId,
+        published_by: actorUserId ?? null,
         published_at: publishedAt,
-      },
-    });
-    if (claimed.count !== 1) {
-      throw new ConflictException(
-        `Estimate ${estimateId} changed while it was being published`,
+      };
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'estimate.publish',
+          resourceType: 'estimates',
+          resourceId: estimateId,
+          afterJson: {
+            publishedBy: actorUserId,
+            publishedAt,
+            snapshotVersion: version.snapshot_version,
+            provisionalLineCount: items.filter((item) => item.is_provisional)
+              .length,
+          },
+        },
+        tx,
       );
-    }
-    const published = {
-      ...estimate,
-      status: 'PUBLISHED',
-      estimate_level: 'VERIFIED',
-      published_by: actorUserId ?? null,
-      published_at: publishedAt,
-    };
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.publish',
-      resourceType: 'estimates',
-      resourceId: estimateId,
-      afterJson: {
-        publishedBy: actorUserId,
-        publishedAt,
-        snapshotVersion: version.snapshot_version,
-        provisionalLineCount: items.filter((item) => item.is_provisional)
-          .length,
-      },
+      return this.withTotals(projectId, published, tx);
     });
-    return this.withTotals(projectId, published);
   }
 
   // Snapshots the estimate's current items + totals as a new immutable
@@ -790,57 +877,67 @@ export class EstimatesService {
     scope: ProjectAccessScope,
     estimateId: string,
     actorUserId?: string,
+    client?: Prisma.TransactionClient,
   ): Promise<estimate_versions> {
-    const project = await this.projectAccessResolver.getAccessibleProject(
-      projectId,
-      scope,
-    );
-    const estimate = await this.getOwnedOrThrow(projectId, estimateId);
+    // An internal caller already resolved scope before passing its transaction.
+    const project = client
+      ? await client.projects.findUniqueOrThrow({ where: { id: projectId } })
+      : await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+    return this.estimateTransaction(
+      estimateId,
+      async (tx) => {
+        const estimate = await this.getOwnedOrThrow(projectId, estimateId, tx);
 
-    const items = await this.itemsFor(estimateId);
-    const totals = await this.boqTotals.computeTotals(projectId, items);
-    const snapshotVersion = await this.nextSnapshotVersion(estimateId);
+        const items = await this.itemsFor(estimateId, tx);
+        const totals = await this.boqTotals.computeTotals(projectId, items, tx);
+        const snapshotVersion = await this.nextSnapshotVersion(estimateId, tx);
 
-    const created = await this.prisma.estimate_versions.create({
-      data: {
-        id: `estimate_version_${randomUUID()}`,
-        project_id: projectId,
-        estimate_id: estimateId,
-        snapshot_version: snapshotVersion,
-        subtotal_inr: totals.subtotal,
-        cgst_inr: totals.cgst,
-        sgst_inr: totals.sgst,
-        igst_inr: totals.igst,
-        gst_inr: totals.gst,
-        grand_total_inr: totals.grandTotal,
-        items_snapshot_json: items,
-        ...(estimate.input_snapshot_json
-          ? {
-              input_snapshot_json: estimate.input_snapshot_json,
-            }
-          : {}),
-        ...(estimate.assumptions_json
-          ? {
-              assumptions_json: estimate.assumptions_json,
-            }
-          : {}),
-        rate_book_version: estimate.rate_book_version,
-        calculation_version: estimate.calculation_version,
-        created_by: actorUserId,
+        const created = await tx.estimate_versions.create({
+          data: {
+            id: `estimate_version_${randomUUID()}`,
+            project_id: projectId,
+            estimate_id: estimateId,
+            snapshot_version: snapshotVersion,
+            subtotal_inr: totals.subtotal,
+            cgst_inr: totals.cgst,
+            sgst_inr: totals.sgst,
+            igst_inr: totals.igst,
+            gst_inr: totals.gst,
+            grand_total_inr: totals.grandTotal,
+            items_snapshot_json: items,
+            ...(estimate.input_snapshot_json
+              ? {
+                  input_snapshot_json: estimate.input_snapshot_json,
+                }
+              : {}),
+            ...(estimate.assumptions_json
+              ? {
+                  assumptions_json: estimate.assumptions_json,
+                }
+              : {}),
+            rate_book_version: estimate.rate_book_version,
+            calculation_version: estimate.calculation_version,
+            created_by: actorUserId,
+          },
+        });
+
+        await this.auditLogService.record(
+          {
+            actorUserId,
+            organizationId: project.organization_id,
+            projectId,
+            action: 'estimate.version.create',
+            resourceType: 'estimate_versions',
+            resourceId: created.id,
+            afterJson: created,
+          },
+          tx,
+        );
+
+        return created;
       },
-    });
-
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.version.create',
-      resourceType: 'estimate_versions',
-      resourceId: created.id,
-      afterJson: created,
-    });
-
-    return created;
+      client,
+    );
   }
 
   async listVersions(
@@ -896,81 +993,91 @@ export class EstimatesService {
       projectId,
       scope,
     );
-    const estimate = await this.getOwnedOrThrow(projectId, estimateId);
-    this.assertPublished(estimate);
+    return this.estimateTransaction(estimateId, async (tx) => {
+      const estimate = await this.getOwnedOrThrow(projectId, estimateId, tx);
+      this.assertPublished(estimate);
 
-    const openChangeRequest =
-      await this.prisma.estimate_change_requests.findFirst({
+      const openChangeRequest = await tx.estimate_change_requests.findFirst({
         where: { estimate_id: estimateId, status: 'OPEN' },
       });
-    if (openChangeRequest) {
-      throw new ConflictException(
-        `Estimate ${estimateId} has an open change request and cannot be approved until it is resolved`,
-      );
-    }
-
-    const approvedAt = new Date();
-    await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.estimates.updateMany({
-        where: { id: estimateId, status: 'PUBLISHED' },
-        data: {
-          status: 'USER_APPROVED',
-          approved_by: actorUserId,
-          approved_at: approvedAt,
-        },
-      });
-      if (claimed.count !== 1) {
+      if (openChangeRequest) {
         throw new ConflictException(
-          `Estimate ${estimateId} was already approved or changed`,
+          `Estimate ${estimateId} has an open change request and cannot be approved until it is resolved`,
         );
       }
-      await tx.boq_lines.updateMany({
-        where: { estimate_id: estimateId },
-        data: { status: 'APPROVED' },
-      });
-    });
 
-    // Reuses the same snapshot logic and audit trail as an explicit
-    // "save version" action (Phase 5) — approval is just the moment Phase
-    // 6 always wants one taken.
-    const version = await this.createVersion(
-      projectId,
-      scope,
-      estimateId,
-      actorUserId,
-    );
+      const approvedAt = new Date();
+      {
+        const claimed = await tx.estimates.updateMany({
+          where: { id: estimateId, status: 'PUBLISHED' },
+          data: {
+            status: 'USER_APPROVED',
+            approved_by: actorUserId,
+            approved_at: approvedAt,
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException(
+            `Estimate ${estimateId} was already approved or changed`,
+          );
+        }
+        await tx.boq_lines.updateMany({
+          where: { estimate_id: estimateId },
+          data: { status: 'APPROVED' },
+        });
+      }
 
-    let paymentMilestone: payment_milestones | null = null;
-    if (dto.createPaymentMilestones) {
-      paymentMilestone = await this.paymentsService.createMilestone(
+      // Reuses the same snapshot logic and audit trail as an explicit
+      // "save version" action (Phase 5) — approval is just the moment Phase
+      // 6 always wants one taken.
+      const version = await this.createVersion(
         projectId,
         scope,
-        {
-          label: `Estimate v${estimate.version} approval`,
-          dateLabel: `Approved ${approvedAt.toISOString().slice(0, 10)}`,
-          amountInr: version.grand_total_inr,
-        },
+        estimateId,
         actorUserId,
+        tx,
       );
-    }
 
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.approve',
-      resourceType: 'estimates',
-      resourceId: estimateId,
-      afterJson: {
-        approvedBy: actorUserId,
-        approvedAt,
-        grandTotalInr: version.grand_total_inr,
-      },
+      let paymentMilestone: payment_milestones | null = null;
+      if (dto.createPaymentMilestones) {
+        paymentMilestone = await this.paymentsService.createMilestone(
+          projectId,
+          scope,
+          {
+            label: `Estimate v${estimate.version} approval`,
+            dateLabel: `Approved ${approvedAt.toISOString().slice(0, 10)}`,
+            amountInr: version.grand_total_inr,
+          },
+          actorUserId,
+          tx,
+        );
+      }
+
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'estimate.approve',
+          resourceType: 'estimates',
+          resourceId: estimateId,
+          afterJson: {
+            approvedBy: actorUserId,
+            approvedAt,
+            grandTotalInr: version.grand_total_inr,
+          },
+        },
+        tx,
+      );
+
+      const approvedEstimate = await this.getOwnedOrThrow(
+        projectId,
+        estimateId,
+        tx,
+      );
+      const result = await this.withTotals(projectId, approvedEstimate, tx);
+      return { ...result, version, paymentMilestone };
     });
-
-    const approvedEstimate = await this.getOwnedOrThrow(projectId, estimateId);
-    const result = await this.withTotals(projectId, approvedEstimate);
-    return { ...result, version, paymentMilestone };
   }
 
   // The client's (or PM's) "not yet" branch — an alternative to approve()
@@ -990,43 +1097,48 @@ export class EstimatesService {
       projectId,
       scope,
     );
-    const estimate = await this.getOwnedOrThrow(projectId, estimateId);
-    this.assertPublished(estimate);
+    return this.estimateTransaction(estimateId, async (tx) => {
+      const estimate = await this.getOwnedOrThrow(projectId, estimateId, tx);
+      this.assertPublished(estimate);
 
-    const existingOpen = await this.prisma.estimate_change_requests.findFirst({
-      where: { estimate_id: estimateId, status: 'OPEN' },
-    });
-    if (existingOpen) {
-      throw new ConflictException(
-        `Estimate ${estimateId} already has an open change request`,
+      const existingOpen = await tx.estimate_change_requests.findFirst({
+        where: { estimate_id: estimateId, status: 'OPEN' },
+      });
+      if (existingOpen) {
+        throw new ConflictException(
+          `Estimate ${estimateId} already has an open change request`,
+        );
+      }
+
+      const created = await tx.estimate_change_requests.create({
+        data: {
+          id: `estimate_change_request_${randomUUID()}`,
+          estimate_id: estimateId,
+          project_id: projectId,
+          raised_by: actorUserId,
+          reason: dto.reason,
+        },
+      });
+      await tx.estimates.update({
+        where: { id: estimateId },
+        data: { status: 'CHANGES_REQUESTED', estimate_level: 'PRELIMINARY' },
+      });
+
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'estimate.change_request.create',
+          resourceType: 'estimate_change_requests',
+          resourceId: created.id,
+          afterJson: created,
+        },
+        tx,
       );
-    }
 
-    const created = await this.prisma.estimate_change_requests.create({
-      data: {
-        id: `estimate_change_request_${randomUUID()}`,
-        estimate_id: estimateId,
-        project_id: projectId,
-        raised_by: actorUserId,
-        reason: dto.reason,
-      },
+      return created;
     });
-    await this.prisma.estimates.update({
-      where: { id: estimateId },
-      data: { status: 'CHANGES_REQUESTED', estimate_level: 'PRELIMINARY' },
-    });
-
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.change_request.create',
-      resourceType: 'estimate_change_requests',
-      resourceId: created.id,
-      afterJson: created,
-    });
-
-    return created;
   }
 
   async listChangeRequests(
@@ -1054,48 +1166,67 @@ export class EstimatesService {
       projectId,
       scope,
     );
-    await this.getOwnedOrThrow(projectId, estimateId);
+    return this.estimateTransaction(estimateId, async (tx) => {
+      await this.getOwnedOrThrow(projectId, estimateId, tx);
 
-    const changeRequest = await this.prisma.estimate_change_requests.findFirst({
-      where: { id: changeRequestId, estimate_id: estimateId },
-    });
-    if (!changeRequest) {
-      throw new NotFoundException(
-        `Change request ${changeRequestId} not found for estimate ${estimateId}`,
+      const changeRequest = await tx.estimate_change_requests.findFirst({
+        where: { id: changeRequestId, estimate_id: estimateId },
+      });
+      if (!changeRequest) {
+        throw new NotFoundException(
+          `Change request ${changeRequestId} not found for estimate ${estimateId}`,
+        );
+      }
+      if (changeRequest.status !== 'OPEN') {
+        throw new ConflictException(
+          `Change request ${changeRequestId} is already ${changeRequest.status}`,
+        );
+      }
+
+      const updated = await tx.estimate_change_requests.update({
+        where: { id: changeRequestId },
+        data: {
+          status: 'RESOLVED',
+          resolved_by: actorUserId,
+          resolved_at: new Date(),
+          resolution_note: dto.resolutionNote,
+        },
+      });
+      await tx.estimates.update({
+        where: { id: estimateId },
+        data: { status: 'ADMIN_REVIEW', estimate_level: 'PRELIMINARY' },
+      });
+
+      await this.auditLogService.record(
+        {
+          actorUserId,
+          organizationId: project.organization_id,
+          projectId,
+          action: 'estimate.change_request.resolve',
+          resourceType: 'estimate_change_requests',
+          resourceId: changeRequestId,
+          beforeJson: changeRequest,
+          afterJson: updated,
+        },
+        tx,
       );
-    }
-    if (changeRequest.status !== 'OPEN') {
-      throw new ConflictException(
-        `Change request ${changeRequestId} is already ${changeRequest.status}`,
-      );
-    }
 
-    const updated = await this.prisma.estimate_change_requests.update({
-      where: { id: changeRequestId },
-      data: {
-        status: 'RESOLVED',
-        resolved_by: actorUserId,
-        resolved_at: new Date(),
-        resolution_note: dto.resolutionNote,
-      },
+      return updated;
     });
-    await this.prisma.estimates.update({
-      where: { id: estimateId },
-      data: { status: 'ADMIN_REVIEW', estimate_level: 'PRELIMINARY' },
-    });
+  }
 
-    await this.auditLogService.record({
-      actorUserId,
-      organizationId: project.organization_id,
-      projectId,
-      action: 'estimate.change_request.resolve',
-      resourceType: 'estimate_change_requests',
-      resourceId: changeRequestId,
-      beforeJson: changeRequest,
-      afterJson: updated,
-    });
-
-    return updated;
+  private async estimateTransaction<T>(
+    estimateId: string,
+    run: (tx: Prisma.TransactionClient) => Promise<T>,
+    client?: Prisma.TransactionClient,
+  ): Promise<T> {
+    const execute = async (tx: Prisma.TransactionClient) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`estimate:${estimateId}`}))::text`;
+      return run(tx);
+    };
+    return client
+      ? execute(client)
+      : this.prisma.$transaction(execute, { timeout: 30000 });
   }
 
   private async getOwnedVersionOrThrow(
@@ -1113,8 +1244,11 @@ export class EstimatesService {
     return version;
   }
 
-  private async nextSnapshotVersion(estimateId: string): Promise<number> {
-    const last = await this.prisma.estimate_versions.findFirst({
+  private async nextSnapshotVersion(
+    estimateId: string,
+    client: Pick<PrismaService, 'estimate_versions'> = this.prisma,
+  ): Promise<number> {
+    const last = await client.estimate_versions.findFirst({
       where: { estimate_id: estimateId },
       orderBy: { snapshot_version: 'desc' },
       select: { snapshot_version: true },
@@ -1122,8 +1256,11 @@ export class EstimatesService {
     return (last?.snapshot_version ?? 0) + 1;
   }
 
-  private itemsFor(estimateId: string) {
-    return this.prisma.boq_lines.findMany({
+  private itemsFor(
+    estimateId: string,
+    client: Pick<PrismaService, 'boq_lines'> = this.prisma,
+  ) {
+    return client.boq_lines.findMany({
       where: { estimate_id: estimateId },
       orderBy: { sort_order: 'asc' },
     });
@@ -1133,9 +1270,16 @@ export class EstimatesService {
   // like BoqService.buildBoqResponse does for the approved BOQ — a draft is
   // just as much a set of boq_lines, and a PM/client should see real totals
   // before approving, not just a bare item list.
-  private async withTotals(projectId: string, estimate: estimates) {
-    const items = await this.itemsFor(estimate.id);
-    const totals = await this.boqTotals.computeTotals(projectId, items);
+  private async withTotals(
+    projectId: string,
+    estimate: estimates,
+    client: Pick<
+      PrismaService,
+      'boq_lines' | 'projects' | 'organizations' | 'gst_rates'
+    > = this.prisma,
+  ) {
+    const items = await this.itemsFor(estimate.id, client);
+    const totals = await this.boqTotals.computeTotals(projectId, items, client);
     return { ...estimate, items, ...totals };
   }
 
@@ -1162,8 +1306,12 @@ export class EstimatesService {
     }
   }
 
-  private async getPlannerSessionOrThrow(projectId: string, sessionId: string) {
-    const session = await this.prisma.planner_sessions.findFirst({
+  private async getPlannerSessionOrThrow(
+    projectId: string,
+    sessionId: string,
+    client: Pick<PrismaService, 'planner_sessions'> = this.prisma,
+  ) {
+    const session = await client.planner_sessions.findFirst({
       where: { id: sessionId, project_id: projectId },
     });
     if (
@@ -1223,9 +1371,10 @@ export class EstimatesService {
     projectId: string,
     organizationId: string,
     location: string,
+    client: Pick<PrismaService, 'estimate_rate_books'> = this.prisma,
   ): Promise<EstimateRateCandidate[]> {
     const now = new Date();
-    const books = await this.prisma.estimate_rate_books.findMany({
+    const books = await client.estimate_rate_books.findMany({
       where: {
         organization_id: organizationId,
         approved_at: { lte: now },
@@ -1269,8 +1418,9 @@ export class EstimatesService {
   private async getOwnedOrThrow(
     projectId: string,
     estimateId: string,
+    client: Pick<PrismaService, 'estimates'> = this.prisma,
   ): Promise<estimates> {
-    const estimate = await this.prisma.estimates.findFirst({
+    const estimate = await client.estimates.findFirst({
       where: { id: estimateId, project_id: projectId },
     });
     if (!estimate) {
@@ -1281,8 +1431,11 @@ export class EstimatesService {
     return estimate;
   }
 
-  private async nextVersion(projectId: string): Promise<number> {
-    const last = await this.prisma.estimates.findFirst({
+  private async nextVersion(
+    projectId: string,
+    client: Pick<PrismaService, 'estimates'> = this.prisma,
+  ): Promise<number> {
+    const last = await client.estimates.findFirst({
       where: { project_id: projectId },
       orderBy: { version: 'desc' },
       select: { version: true },
@@ -1290,8 +1443,11 @@ export class EstimatesService {
     return (last?.version ?? 0) + 1;
   }
 
-  private async nextSortOrder(estimateId: string): Promise<number> {
-    const last = await this.prisma.boq_lines.findFirst({
+  private async nextSortOrder(
+    estimateId: string,
+    client: Pick<PrismaService, 'boq_lines'> = this.prisma,
+  ): Promise<number> {
+    const last = await client.boq_lines.findFirst({
       where: { estimate_id: estimateId },
       orderBy: { sort_order: 'desc' },
       select: { sort_order: true },

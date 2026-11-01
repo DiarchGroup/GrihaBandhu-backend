@@ -1,3 +1,12 @@
+import { ContractorsModule } from './modules/contractors/contractors.module';
+import { ServicePackagesModule } from './modules/service-packages/service-packages.module';
+import { OperationsModule } from './modules/operations/operations.module';
+import { ProjectWorkflowsModule } from './modules/project-workflows/project-workflows.module';
+import { RateLimitModule } from './infrastructure/rate-limit/rate-limit.module';
+import { PostgresThrottlerStorage } from './infrastructure/rate-limit/postgres-throttler.storage';
+import { DocumentsModule } from './modules/documents/documents.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { AccountModule } from './modules/account/account.module';
 import { Module, ValidationPipe } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
@@ -42,10 +51,21 @@ import { SiteLogsModule } from './modules/site-logs/site-logs.module';
 @Module({
   imports: [
     ConfigModule,
-    // Basic in-memory rate limiting, fine for a single beta EC2 instance.
-    // Move to a shared store (e.g. Redis via @nestjs/throttler's storage
-    // adapter) before scaling to multiple instances.
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
+    OperationsModule,
+    ContractorsModule,
+    ServicePackagesModule,
+    ProjectWorkflowsModule,
+    DocumentsModule,
+    NotificationsModule,
+    AccountModule,
+    ThrottlerModule.forRootAsync({
+      imports: [RateLimitModule],
+      inject: [PostgresThrottlerStorage],
+      useFactory: (storage: PostgresThrottlerStorage) => ({
+        throttlers: [{ ttl: 60000, limit: 100 }],
+        storage,
+      }),
+    }),
     PrismaModule,
     WorkosModule,
     TenancyModule,

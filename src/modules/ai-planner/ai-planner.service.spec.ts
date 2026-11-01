@@ -1,5 +1,9 @@
 import { Readable } from 'node:stream';
-import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  ConflictException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import type {
   AiProvider,
   PlannerGenerateResult,
@@ -72,6 +76,7 @@ function serviceWith(
   provider: Partial<AiProvider>,
   storage: ObjectStorage,
 ) {
+  prisma.planner_jobs ??= { findFirst: jest.fn().mockResolvedValue(null) };
   const getAccessibleProject = jest
     .fn()
     .mockResolvedValue({ id: 'proj_1', organization_id: 'org_1' });
@@ -106,6 +111,8 @@ function generatePrisma() {
     planner_messages: { create: jest.fn() },
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<void>) =>
       fn({
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        planner_jobs: { findFirst: jest.fn().mockResolvedValue(null) },
         planner_sessions: { upsert: jest.fn() },
         planner_images: {
           deleteMany: jest.fn(),
@@ -244,6 +251,8 @@ describe('AiPlannerService.generate', () => {
     const upsert = jest.fn();
     prisma.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<void>) =>
       fn({
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        planner_jobs: { findFirst: jest.fn().mockResolvedValue(null) },
         planner_sessions: { upsert },
         planner_images: { deleteMany, createMany: jest.fn() },
       }),
@@ -375,6 +384,13 @@ describe('AiPlannerService.openImage', () => {
 function drawingPrisma(existingBase?: { storage_key: string }) {
   const create = jest.fn();
   const del = jest.fn();
+  const findImage = jest
+    .fn()
+    .mockImplementation(({ where }: { where: { drawing_type?: string } }) =>
+      Promise.resolve(
+        where.drawing_type === 'floor-plan' ? (existingBase ?? null) : null,
+      ),
+    );
   return {
     create,
     del,
@@ -387,19 +403,14 @@ function drawingPrisma(existingBase?: { storage_key: string }) {
           .mockResolvedValueOnce({ preferences_json: JSON.stringify(PREFS) }),
       },
       planner_images: {
-        findFirst: jest
-          .fn()
-          .mockImplementation(
-            ({ where }: { where: { drawing_type?: string } }) =>
-              Promise.resolve(
-                where.drawing_type === 'floor-plan'
-                  ? (existingBase ?? null)
-                  : null,
-              ),
-          ),
+        findFirst: findImage,
       },
       $transaction: jest.fn(async (fn: (tx: unknown) => Promise<void>) =>
-        fn({ planner_images: { delete: del, create } }),
+        fn({
+          $queryRaw: jest.fn().mockResolvedValue([]),
+          planner_jobs: { findFirst: jest.fn().mockResolvedValue(null) },
+          planner_images: { findFirst: findImage, delete: del, create },
+        }),
       ),
     },
   };
@@ -469,7 +480,7 @@ describe('AiPlannerService.addDrawing', () => {
       storage_key: 'planner/proj_1/planner_1/old.png',
     });
     // findFirst is consulted for the replace lookup too, so the old row is found.
-    prisma.planner_images.findFirst = jest.fn().mockResolvedValue({
+    prisma.planner_images.findFirst.mockResolvedValue({
       id: 'plimg_old',
       storage_key: 'planner/proj_1/planner_1/old.png',
       sort_order: 2,
@@ -526,4 +537,152 @@ it('rejects a chat-only session (preferences_json "{}") with a 400, not a crash'
   ).rejects.toThrow(/no saved plan to draw from/);
 
   expect(generateDrawing).not.toHaveBeenCalled();
+});
+
+describe('legacy mutation protection during durable work', () => {
+  it('rejects a legacy generation before the provider when this session has unfinished work', async () => {
+    const prisma = generatePrisma();
+    const generatePlan = jest.fn().mockResolvedValue(planWith([]));
+    const { service } = serviceWith(
+      {
+        ...prisma,
+        planner_jobs: {
+          findFirst: jest.fn().mockResolvedValue({ id: 'queued' }),
+        },
+      },
+      { generatePlan },
+      fakeStorage().storage,
+    );
+    await expect(
+      service.generate('proj_1', SCOPE, {
+        ...PREFS,
+        sessionId: 'planner_existing',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(generatePlan).not.toHaveBeenCalled();
+  });
+  it('fences legacy output if a durable job was enqueued after the provider began', async () => {
+    const prisma = generatePrisma();
+    const upsert = jest.fn();
+    prisma.$transaction = jest.fn(async (fn: (tx: unknown) => Promise<void>) =>
+      fn({
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        planner_jobs: {
+          findFirst: jest.fn().mockResolvedValue({ id: 'new-job' }),
+        },
+        planner_sessions: { upsert },
+        planner_images: { deleteMany: jest.fn(), createMany: jest.fn() },
+      }),
+    );
+    const generatePlan = jest.fn().mockResolvedValue(planWith([]));
+    const { service } = serviceWith(
+      prisma,
+      { generatePlan },
+      fakeStorage().storage,
+    );
+    await expect(
+      service.generate('proj_1', SCOPE, {
+        ...PREFS,
+        sessionId: 'planner_existing',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(generatePlan).toHaveBeenCalledTimes(1);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('generation cleanup after uncertain persistence', () => {
+  const drawing = {
+    floor: 'Ground floor',
+    drawingType: 'floor-plan' as const,
+    imageBase64: 'AAAA',
+  };
+  it('removes staged bytes only after confirming no image row was committed', async () => {
+    const prisma = generatePrisma();
+    prisma.$transaction.mockRejectedValueOnce(
+      new Error('transaction rolled back'),
+    );
+    const fake = fakeStorage();
+    const { service } = serviceWith(
+      prisma,
+      { generatePlan: jest.fn().mockResolvedValue(planWith([drawing])) },
+      fake.storage,
+    );
+    await expect(service.generate('proj_1', SCOPE, PREFS)).rejects.toThrow(
+      'transaction rolled back',
+    );
+    expect(fake.files.size).toBe(0);
+    expect(fake.removed).toHaveLength(1);
+  });
+  it('preserves a referenced image after a lost commit acknowledgement', async () => {
+    const prisma = generatePrisma();
+    prisma.$transaction.mockRejectedValueOnce(
+      new Error('commit acknowledgement lost'),
+    );
+    const fake = fakeStorage();
+    prisma.planner_images.findMany.mockImplementation(() =>
+      Promise.resolve(
+        [...fake.files.keys()].map((storage_key) => ({ storage_key })),
+      ),
+    );
+    const { service } = serviceWith(
+      prisma,
+      { generatePlan: jest.fn().mockResolvedValue(planWith([drawing])) },
+      fake.storage,
+    );
+    await expect(service.generate('proj_1', SCOPE, PREFS)).rejects.toThrow(
+      'commit acknowledgement lost',
+    );
+    expect(fake.files.size).toBe(1);
+    expect(fake.removed).toHaveLength(0);
+  });
+  it('defers cleanup when the database cannot confirm publication', async () => {
+    const prisma = generatePrisma();
+    prisma.$transaction.mockRejectedValueOnce(new Error('connection lost'));
+    prisma.planner_images.findMany.mockRejectedValueOnce(
+      new Error('still unavailable'),
+    );
+    const fake = fakeStorage();
+    const { service } = serviceWith(
+      prisma,
+      { generatePlan: jest.fn().mockResolvedValue(planWith([drawing])) },
+      fake.storage,
+    );
+    await expect(service.generate('proj_1', SCOPE, PREFS)).rejects.toThrow(
+      'connection lost',
+    );
+    expect(fake.files.size).toBe(1);
+    expect(fake.removed).toHaveLength(0);
+  });
+});
+
+it('restores the latest bounded message window in deterministic chronological order', async () => {
+  const findMany = jest.fn().mockResolvedValue([
+    { id: 'm3', sender: 'bot', message: 'Latest', created_at: 'same-time' },
+    { id: 'm2', sender: 'user', message: 'Recent', created_at: 'same-time' },
+  ]);
+  const { service } = serviceWith(
+    {
+      planner_sessions: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'session',
+          project_id: 'proj_1',
+          preferences_json: '{}',
+          result_json: '{}',
+          created_at: 'same-time',
+        }),
+      },
+      planner_images: { findMany: jest.fn().mockResolvedValue([]) },
+      planner_messages: { findMany },
+    },
+    {},
+    fakeStorage().storage,
+  );
+  const detail = await service.getSession('proj_1', 'session', SCOPE);
+  expect(findMany).toHaveBeenCalledWith({
+    where: { session_id: 'session' },
+    orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+    take: 201,
+  });
+  expect(detail.messages.map((message) => message.id)).toEqual(['m2', 'm3']);
 });
