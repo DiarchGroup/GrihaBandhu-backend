@@ -124,6 +124,38 @@ for (const failure of [
   });
 }
 
+test('build failure reports redacted output; database step failures stay silent', async () => {
+  const fail = (prefix) => async () => {
+    const f = fixture();
+    try {
+      await deploy(sha, f.root, (file, args, options) => {
+        if ([file, ...args].join(' ').startsWith(prefix))
+          throw Object.assign(new Error('Command failed'), {
+            status: 1,
+            signal: null,
+            stdout: 'src/a.ts:1:1 - error TS2307: missing module',
+            stderr: `postgresql://u:${secret}@database.invalid/db\nJavaScript heap out of memory`,
+          });
+        return f.run(file, args, options);
+      });
+    } catch (error) {
+      return error.message;
+    } finally {
+      f.close();
+    }
+  };
+  const build = await fail('pnpm run build')();
+  assert.match(build, /Deployment stopped: install and build/);
+  assert.match(build, /exit status 1/);
+  assert.match(build, /TS2307/);
+  assert.match(build, /heap out of memory/);
+  assert.ok(!build.includes(secret));
+  assert.ok(!build.includes('u:'));
+  const migrate = await fail('pnpm exec prisma migrate deploy')();
+  assert.match(migrate, /Deployment stopped: apply migrations/);
+  assert.ok(!migrate.includes('heap') && !migrate.includes(secret));
+});
+
 for (const condition of [
   'dirty',
   'branch',

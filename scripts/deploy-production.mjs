@@ -20,6 +20,7 @@ export async function deploy(
     throw new Error('Invalid release commit');
   process.umask(0o077);
   let step;
+  let databaseUrl;
   // Capture provider output: database errors may include credentials.
   const run = (file, args, options = {}) =>
     execute(file, args, {
@@ -46,7 +47,7 @@ export async function deploy(
     const configuration = require('dotenv').parse(
       readFileSync(resolve(root, '.env')),
     );
-    const databaseUrl = process.env.DATABASE_URL || configuration.DATABASE_URL;
+    databaseUrl = process.env.DATABASE_URL || configuration.DATABASE_URL;
     const url = new URL(databaseUrl);
     const port = process.env.PORT || configuration.PORT || '3000';
     if (!/^\d+$/.test(port) || +port < 1 || +port > 65535) throw new Error();
@@ -143,11 +144,39 @@ export async function deploy(
     ]);
     if (JSON.parse(health).status !== 'ok') throw new Error();
     console.log(`Backend healthy at ${sha}`);
-  } catch {
+  } catch (error) {
+    // Only build output is shown; database-facing steps stay silent because
+    // provider errors may echo credentials.
+    const detail =
+      step === 'install and build'
+        ? buildFailureDetail(error, databaseUrl)
+        : '';
     throw new Error(
-      `Deployment stopped: ${step}. Retain backups; do not reset or restore the database automatically.`,
+      `Deployment stopped: ${step}.${detail} Retain backups; do not reset or restore the database automatically.`,
     );
   }
+}
+
+/** Last lines of a failed command's output, with database credentials removed. */
+export function buildFailureDetail(error, databaseUrl) {
+  const secrets = [databaseUrl];
+  try {
+    const password = new URL(databaseUrl).password;
+    secrets.push(password, decodeURIComponent(password));
+  } catch {}
+  let text = [
+    error?.signal && `signal ${error.signal}`,
+    error?.status != null && `exit status ${error.status}`,
+    typeof error?.code === 'string' && error.code,
+    error?.stdout,
+    error?.stderr,
+  ]
+    .filter(Boolean)
+    .join('\n');
+  for (const secret of secrets)
+    if (secret) text = text.split(secret).join('[redacted]');
+  text = text.replace(/\/\/[^\s/@]*@/g, '//[redacted]@').trim();
+  return text ? `\n${text.split('\n').slice(-30).join('\n')}\n` : '';
 }
 
 if (
