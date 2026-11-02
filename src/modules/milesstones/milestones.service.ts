@@ -63,6 +63,7 @@ export class MilestonesService {
       const id = `milestone_${dto.requestKey ?? randomUUID()}`;
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))::text`;
       const prior = await tx.milestones.findUnique({ where: { id } });
+
       if (prior) {
         if (
           prior.project_id !== projectId ||
@@ -76,6 +77,30 @@ export class MilestonesService {
           );
         return prior;
       }
+
+      // Check duplicate milestone title within the same project.
+      await tx.$queryRaw`
+  SELECT pg_advisory_xact_lock(
+    hashtext(${`milestone-title:${projectId}:${dto.title.toLowerCase()}`})
+  )
+`;
+
+      const duplicate = await tx.milestones.findFirst({
+        where: {
+          project_id: projectId,
+          title: {
+            equals: dto.title,
+            mode: 'insensitive',
+          },
+        },
+      });
+
+      if (duplicate) {
+        throw new ConflictException(
+          'A milestone with this title already exists in this project',
+        );
+      }
+
       const created = await tx.milestones.create({
         data: {
           id,
@@ -120,6 +145,31 @@ export class MilestonesService {
       });
       if (!before) throw new NotFoundException('Milestone not found');
       const { title, date_label, status, sort_order } = dto;
+
+      if (title !== undefined) {
+        await tx.$queryRaw`
+    SELECT pg_advisory_xact_lock(
+      hashtext(${`milestone-title:${projectId}:${title.toLowerCase()}`})
+    )
+  `;
+
+        const duplicate = await tx.milestones.findFirst({
+          where: {
+            project_id: projectId,
+            id: { not: milestoneId },
+            title: {
+              equals: title,
+              mode: 'insensitive',
+            },
+          },
+        });
+
+        if (duplicate) {
+          throw new ConflictException(
+            'A milestone with this title already exists in this project',
+          );
+        }
+      }
       const updated = await tx.milestones.update({
         where: { id: milestoneId, project_id: projectId },
         data: { title, date_label, status, sort_order },
