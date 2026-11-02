@@ -82,7 +82,7 @@ export class MilestonesService {
       await tx.$queryRaw`
   SELECT pg_advisory_xact_lock(
     hashtext(${`milestone-title:${projectId}:${dto.title.toLowerCase()}`})
-  )
+  )::text
 `;
 
       const duplicate = await tx.milestones.findFirst({
@@ -148,10 +148,10 @@ export class MilestonesService {
 
       if (title !== undefined) {
         await tx.$queryRaw`
-    SELECT pg_advisory_xact_lock(
-      hashtext(${`milestone-title:${projectId}:${title.toLowerCase()}`})
-    )
-  `;
+  SELECT pg_advisory_xact_lock(
+    hashtext(${`milestone-title:${projectId}:${title.toLowerCase()}`})
+  )::text
+`;
 
         const duplicate = await tx.milestones.findFirst({
           where: {
