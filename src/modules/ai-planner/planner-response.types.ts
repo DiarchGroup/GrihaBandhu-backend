@@ -76,3 +76,48 @@ export interface PlannerSessionListResponse {
   limit: number;
   offset: number;
 }
+
+export interface FeasibilityRoom {
+  name: string;
+  // null when the plan's size text could not be read ("spacious", "TBD").
+  widthFt: number | null;
+  depthFt: number | null;
+  areaSqft: number | null;
+  // Pools, terraces, decks and similar: shown in 3D but not built-up area.
+  openAir: boolean;
+}
+
+export interface FeasibilityCheck {
+  level: 'ok' | 'warn' | 'risk';
+  title: string;
+  detail: string;
+}
+
+export interface PlannerFeasibility {
+  sessionId: string;
+  plot: {
+    widthFt: number;
+    depthFt: number;
+    areaSqft: number;
+    assumed: boolean;
+  };
+  floors: Array<{
+    floor: string;
+    rooms: FeasibilityRoom[];
+    carpetAreaSqft: number;
+    builtUpAreaSqft: number;
+    openAreaSqft: number;
+  }>;
+  totals: { carpetAreaSqft: number; builtUpAreaSqft: number };
+  groundCoveragePct: number;
+  far: number;
+  limits: {
+    maxGroundCoveragePct: number;
+    maxFar: number;
+    basis: 'indicative';
+  };
+  timeline: { months: number; phases: Array<{ name: string; months: number }> };
+  checks: FeasibilityCheck[];
+  verdict: 'feasible' | 'review' | 'not-feasible';
+  disclaimer: string;
+}

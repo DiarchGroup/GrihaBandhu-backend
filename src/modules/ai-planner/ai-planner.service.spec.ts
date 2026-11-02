@@ -686,3 +686,60 @@ it('restores the latest bounded message window in deterministic chronological or
   });
   expect(detail.messages.map((message) => message.id)).toEqual(['m2', 'm3']);
 });
+
+describe('AiPlannerService.getFeasibility', () => {
+  function withSession(session: unknown) {
+    const findFirst = jest.fn().mockResolvedValue(session);
+    const { service } = serviceWith(
+      { planner_sessions: { findFirst } },
+      {},
+      fakeStorage().storage,
+    );
+    return { service, findFirst };
+  }
+
+  it('builds the report from the stored plan and preferences, scoped to the project', async () => {
+    const { service, findFirst } = withSession({
+      id: 'session',
+      preferences_json: JSON.stringify({ ...PREFS, plotSize: '30x40' }),
+      result_json: JSON.stringify({
+        ...planWith([]),
+        rooms: [
+          { name: 'Living room', size: '16x18 ft', floor: 'Ground floor' },
+          { name: 'Bathroom', size: '6x8 ft', floor: 'Ground floor' },
+        ],
+        floors: ['Ground floor'],
+      }),
+    });
+
+    const report = await service.getFeasibility('proj_1', 'session', SCOPE);
+
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'session', project_id: 'proj_1' },
+      }),
+    );
+    expect(report.sessionId).toBe('session');
+    expect(report.plot).toMatchObject({ areaSqft: 1200, assumed: false });
+    expect(report.totals.carpetAreaSqft).toBe(336);
+    expect(report.verdict).toBe('feasible');
+  });
+
+  it('404s for a session outside the project', async () => {
+    const { service } = withSession(null);
+    await expect(
+      service.getFeasibility('proj_1', 'missing', SCOPE),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('409s for a chat-only session with no plan', async () => {
+    const { service } = withSession({
+      id: 'session',
+      preferences_json: '{}',
+      result_json: '{}',
+    });
+    await expect(
+      service.getFeasibility('proj_1', 'session', SCOPE),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+});

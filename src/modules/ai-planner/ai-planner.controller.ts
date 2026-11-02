@@ -112,6 +112,30 @@ export class AiPlannerController {
     return this.aiPlannerService.getSession(projectId, sessionId, scope);
   }
 
+  @Get('sessions/:sessionId/feasibility')
+  @ApiOperation({
+    summary: 'Check whether a generated plan fits its plot',
+    description:
+      'Deterministic, no AI call. Returns plot and built-up areas per floor, ground coverage, FAR against indicative limits, a phased build timeline, room sizes for a 3D massing view, and plain-language checks.',
+  })
+  @ApiResponse({ status: 200, description: 'Feasibility report.' })
+  @ApiResponse({
+    status: 404,
+    description: 'Unknown session, or one outside the caller’s project.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'The session is a chat with no generated plan yet.',
+  })
+  getFeasibility(
+    @Param('projectId') projectId: string,
+    @Param('sessionId') sessionId: string,
+    @CurrentUser() currentUser?: AuthenticatedUser,
+  ) {
+    const scope = resolveProjectAccessScope(currentUser);
+    return this.aiPlannerService.getFeasibility(projectId, sessionId, scope);
+  }
+
   // Bytes for a given image id never change (regenerating mints new ids), so
   // this can be cached indefinitely. `private` keeps shared proxies out of
   // authenticated bytes; Vary: Cookie covers anything that ignores `private`.

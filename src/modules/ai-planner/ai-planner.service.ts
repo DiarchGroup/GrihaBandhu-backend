@@ -35,9 +35,11 @@ import {
   toPlannerPlan,
   safeParseJson,
 } from './planner-plan.mapper';
+import { buildFeasibility } from './planner-feasibility';
 import type {
   PlannerChatResponse,
   PlannerDrawing,
+  PlannerFeasibility,
   PlannerGenerateResponse,
   PlannerSessionDetail,
   PlannerSessionListResponse,
@@ -779,6 +781,44 @@ export class AiPlannerService {
         }),
       ),
     );
+  }
+
+  // Read-only and deterministic: derived from the stored plan, so nothing to
+  // persist or audit, and no paid provider call.
+  async getFeasibility(
+    projectId: string,
+    sessionId: string,
+    scope: ProjectAccessScope,
+  ): Promise<PlannerFeasibility> {
+    await this.projectAccessResolver.getAccessibleProject(projectId, scope);
+
+    const session = await this.prisma.planner_sessions.findFirst({
+      where: { id: sessionId, project_id: projectId },
+      select: { id: true, preferences_json: true, result_json: true },
+    });
+    if (!session) {
+      throw new NotFoundException(
+        `Planner session with id ${sessionId} not found`,
+      );
+    }
+
+    const plan = toPlannerPlan(projectId, session.result_json, []);
+    if (!plan || plan.rooms.length === 0) {
+      throw new ConflictException(
+        'This planner session has no generated plan to check yet',
+      );
+    }
+
+    const preferences = safeParseJson(session.preferences_json);
+    return {
+      sessionId: session.id,
+      ...buildFeasibility(
+        plan,
+        preferences !== null && typeof preferences === 'object'
+          ? preferences
+          : {},
+      ),
+    };
   }
 
   async getRevisions(projectId: string, scope: ProjectAccessScope) {
