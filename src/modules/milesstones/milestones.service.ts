@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { milestones } from '../../generated/prisma/client';
+import { milestones, Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { ProjectAccessResolver } from '../../infrastructure/authorization/project-access-resolver.service';
 import { ProjectAccessScope } from '../../infrastructure/authorization/project-access-scope';
@@ -76,6 +76,8 @@ export class MilestonesService {
           );
         return prior;
       }
+
+      await this.assertTitleAvailable(tx, projectId, dto.title, id);
       const created = await tx.milestones.create({
         data: {
           id,
@@ -120,6 +122,9 @@ export class MilestonesService {
       });
       if (!before) throw new NotFoundException('Milestone not found');
       const { title, date_label, status, sort_order } = dto;
+
+      if (title !== undefined)
+        await this.assertTitleAvailable(tx, projectId, title, milestoneId);
       const updated = await tx.milestones.update({
         where: { id: milestoneId, project_id: projectId },
         data: { title, date_label, status, sort_order },
@@ -175,6 +180,29 @@ export class MilestonesService {
       );
       return removed;
     });
+  }
+
+  // Titles are unique per project, ignoring case and surrounding spaces.
+  // Raw SQL because Prisma's `mode: 'insensitive'` compiles to ILIKE,
+  // where `_` and `%` in a title would act as wildcards.
+  private async assertTitleAvailable(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    title: string,
+    excludeId: string,
+  ): Promise<void> {
+    const key = title.trim().toLowerCase();
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`milestone-title:${projectId}:${key}`}))::text`;
+    const duplicates = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM milestones
+      WHERE project_id = ${projectId}
+        AND id <> ${excludeId}
+        AND lower(btrim(title)) = lower(btrim(${title}))
+      LIMIT 1`;
+    if (duplicates.length > 0)
+      throw new ConflictException(
+        'A milestone with this title already exists in this project',
+      );
   }
 
   private async getOwnedOrThrow(
