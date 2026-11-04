@@ -62,13 +62,18 @@ export class MaterialsService {
     if (dto.supplierId) {
       await this.getOwnedSupplierOrThrow(dto.supplierId, organizationId);
     }
+    await this.validateUniqueMaterialNameAndUnit(
+      dto.name,
+      dto.unit,
+      organizationId,
+    );
     const created = await this.prisma.materials.create({
       data: {
         id: `material_${randomUUID()}`,
         organization_id: organizationId,
-        name: dto.name,
+        name: dto.name.trim(),
         category: dto.category,
-        unit: dto.unit,
+        unit: dto.unit.trim(),
         rate_inr: dto.rateInr,
         selected: dto.selected ?? 0,
         description: dto.description ?? '',
@@ -105,6 +110,17 @@ export class MaterialsService {
     if (dto.supplierId) {
       await this.getOwnedSupplierOrThrow(dto.supplierId, organizationId);
     }
+
+    // Check duplicate material name and unit only
+    // when name or unit is being changed.
+    if (dto.name !== undefined || dto.unit !== undefined) {
+      await this.validateUniqueMaterialNameAndUnit(
+        dto.name ?? before.name,
+        dto.unit ?? before.unit,
+        organizationId,
+        id,
+      );
+    }
     // A rate change here is a direct catalog edit, not a new priced quote, so
     // it's recorded as history the same way addRate() does rather than
     // silently drifting the two out of sync.
@@ -117,9 +133,9 @@ export class MaterialsService {
     const updated = await this.prisma.materials.update({
       where: { id, organization_id: organizationId },
       data: {
-        name: dto.name,
+        name: dto.name?.trim(),
         category: dto.category,
-        unit: dto.unit,
+        unit: dto.unit?.trim(),
         rate_inr: dto.rateInr,
         selected: dto.selected,
         description: dto.description,
@@ -276,6 +292,39 @@ export class MaterialsService {
         { organization_id: null },
       ],
     };
+  }
+
+  // Prevent duplicate material names with the same unit
+  // within the same organization.
+  private async validateUniqueMaterialNameAndUnit(
+    name: string,
+    unit: string,
+    organizationId: string,
+    excludeMaterialId?: string,
+  ): Promise<void> {
+    const normalizedName = name.trim();
+    const normalizedUnit = unit.trim();
+
+    const existingMaterial = await this.prisma.materials.findFirst({
+      where: {
+        organization_id: organizationId,
+        name: {
+          equals: normalizedName,
+          mode: 'insensitive',
+        },
+        unit: {
+          equals: normalizedUnit,
+          mode: 'insensitive',
+        },
+        ...(excludeMaterialId ? { id: { not: excludeMaterialId } } : {}),
+      },
+    });
+
+    if (existingMaterial) {
+      throw new ConflictException(
+        `Material "${normalizedName}" with unit "${normalizedUnit}" already exists`,
+      );
+    }
   }
 
   // Writes are restricted to rows the organization owns. Another tenant's row

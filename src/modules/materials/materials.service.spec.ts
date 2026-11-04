@@ -1,3 +1,4 @@
+import { describe, it, expect, jest } from '@jest/globals';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
@@ -154,7 +155,10 @@ describe('MaterialsService supplier ownership', () => {
       suppliers: {
         findFirst: jest.fn().mockResolvedValue({ id: 'supplier_1' }),
       },
-      materials: { create: materialsCreate },
+      materials: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: materialsCreate,
+      },
       material_rates: { create: rateCreate },
     });
 
