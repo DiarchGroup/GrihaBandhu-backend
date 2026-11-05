@@ -111,13 +111,16 @@ export class MaterialsService {
       await this.getOwnedSupplierOrThrow(dto.supplierId, organizationId);
     }
 
-    //Check duplicate material name and unit during update
-    await this.validateUniqueMaterialNameAndUnit(
-      dto.name ?? before.name,
-      dto.unit ?? before.unit,
-      organizationId,
-      id,
-    );
+    // Check duplicate material name and unit only
+    // when name or unit is being changed.
+    if (dto.name !== undefined || dto.unit !== undefined) {
+      await this.validateUniqueMaterialNameAndUnit(
+        dto.name ?? before.name,
+        dto.unit ?? before.unit,
+        organizationId,
+        id,
+      );
+    }
     // A rate change here is a direct catalog edit, not a new priced quote, so
     // it's recorded as history the same way addRate() does rather than
     // silently drifting the two out of sync.
