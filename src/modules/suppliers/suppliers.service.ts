@@ -1,11 +1,30 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { suppliers } from '../../generated/prisma/client';
 import { AuditLogService } from '../../infrastructure/audit/audit-log.service';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { CreateSupplierDto } from './dto/create-supplier.dto';
 import { UpdateSupplierDto } from './dto/update-supplier.dto';
 
+function extractSupplierContact(contactInfo?: string | null) {
+  const value = contactInfo ?? '';
+
+  const email = value
+    .match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/)?.[0]
+    ?.toLowerCase();
+
+  const phoneMatch = value.match(
+    /(?<!\d)(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}(?!\d)/,
+  )?.[0];
+
+  const phone = phoneMatch?.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+
+  return { phone, email };
+}
 @Injectable()
 export class SuppliersService {
   constructor(
@@ -28,7 +47,11 @@ export class SuppliersService {
     dto: CreateSupplierDto,
     organizationId: string,
     actorUserId?: string,
+    // ): Promise<suppliers> {
+    //   const created = await this.prisma.suppliers.create({
   ): Promise<suppliers> {
+    await this.assertNoDuplicate(dto.contactInfo, organizationId);
+
     const created = await this.prisma.suppliers.create({
       data: {
         id: `supplier_${randomUUID()}`,
@@ -54,7 +77,14 @@ export class SuppliersService {
     dto: UpdateSupplierDto,
     actorUserId?: string,
   ): Promise<suppliers> {
+    // const before = await this.getOwnedOrThrow(id, organizationId);
+    // const updated = await this.prisma.suppliers.update({
     const before = await this.getOwnedOrThrow(id, organizationId);
+
+    if (dto.contactInfo !== undefined) {
+      await this.assertNoDuplicate(dto.contactInfo, organizationId, id);
+    }
+
     const updated = await this.prisma.suppliers.update({
       where: { id, organization_id: organizationId },
       data: {
@@ -94,6 +124,44 @@ export class SuppliersService {
       beforeJson: before,
     });
     return removed;
+  }
+
+  private async assertNoDuplicate(
+    contactInfo: string | undefined,
+    organizationId: string,
+    excludeSupplierId?: string,
+  ): Promise<void> {
+    const newContact = extractSupplierContact(contactInfo);
+
+    if (!newContact.phone && !newContact.email) {
+      return;
+    }
+
+    const existingSuppliers = await this.prisma.suppliers.findMany({
+      where: {
+        organization_id: organizationId,
+        ...(excludeSupplierId ? { id: { not: excludeSupplierId } } : {}),
+      },
+      select: {
+        id: true,
+        contact_info: true,
+      },
+    });
+
+    const duplicate = existingSuppliers.some((supplier) => {
+      const existingContact = extractSupplierContact(supplier.contact_info);
+
+      return (
+        (!!newContact.phone && existingContact.phone === newContact.phone) ||
+        (!!newContact.email && existingContact.email === newContact.email)
+      );
+    });
+
+    if (duplicate) {
+      throw new ConflictException(
+        'Supplier already exists with the same phone number or email.',
+      );
+    }
   }
 
   private async getOwnedOrThrow(
