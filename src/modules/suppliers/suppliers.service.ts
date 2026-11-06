@@ -13,17 +13,15 @@ import { UpdateSupplierDto } from './dto/update-supplier.dto';
 function extractSupplierContact(contactInfo?: string | null) {
   const value = contactInfo ?? '';
 
-  const email = value.match(
-    /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/
-  )?.[0]?.toLowerCase();
+  const email = value
+    .match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/)?.[0]
+    ?.toLowerCase();
 
   const phoneMatch = value.match(
-    /(?<!\d)(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}(?!\d)/
+    /(?<!\d)(?:\+?91[\s-]?)?[6-9](?:[\s-]?\d){9}(?!\d)/,
   )?.[0];
 
-  const phone = phoneMatch
-    ?.replace(/\D/g, '')
-    .replace(/^91(?=\d{10}$)/, '');
+  const phone = phoneMatch?.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
 
   return { phone, email };
 }
@@ -49,13 +47,10 @@ export class SuppliersService {
     dto: CreateSupplierDto,
     organizationId: string,
     actorUserId?: string,
-  // ): Promise<suppliers> {
-  //   const created = await this.prisma.suppliers.create({
-    ): Promise<suppliers> {
-    await this.assertNoDuplicate(
-      dto.contactInfo,
-      organizationId,
-    );
+    // ): Promise<suppliers> {
+    //   const created = await this.prisma.suppliers.create({
+  ): Promise<suppliers> {
+    await this.assertNoDuplicate(dto.contactInfo, organizationId);
 
     const created = await this.prisma.suppliers.create({
       data: {
@@ -84,14 +79,10 @@ export class SuppliersService {
   ): Promise<suppliers> {
     // const before = await this.getOwnedOrThrow(id, organizationId);
     // const updated = await this.prisma.suppliers.update({
-        const before = await this.getOwnedOrThrow(id, organizationId);
+    const before = await this.getOwnedOrThrow(id, organizationId);
 
     if (dto.contactInfo !== undefined) {
-      await this.assertNoDuplicate(
-        dto.contactInfo,
-        organizationId,
-        id,
-      );
+      await this.assertNoDuplicate(dto.contactInfo, organizationId, id);
     }
 
     const updated = await this.prisma.suppliers.update({
@@ -149,9 +140,7 @@ export class SuppliersService {
     const existingSuppliers = await this.prisma.suppliers.findMany({
       where: {
         organization_id: organizationId,
-        ...(excludeSupplierId
-          ? { id: { not: excludeSupplierId } }
-          : {}),
+        ...(excludeSupplierId ? { id: { not: excludeSupplierId } } : {}),
       },
       select: {
         id: true,
@@ -160,15 +149,11 @@ export class SuppliersService {
     });
 
     const duplicate = existingSuppliers.some((supplier) => {
-      const existingContact = extractSupplierContact(
-        supplier.contact_info,
-      );
+      const existingContact = extractSupplierContact(supplier.contact_info);
 
       return (
-        (!!newContact.phone &&
-          existingContact.phone === newContact.phone) ||
-        (!!newContact.email &&
-          existingContact.email === newContact.email)
+        (!!newContact.phone && existingContact.phone === newContact.phone) ||
+        (!!newContact.email && existingContact.email === newContact.email)
       );
     });
 
@@ -178,7 +163,7 @@ export class SuppliersService {
       );
     }
   }
-  
+
   private async getOwnedOrThrow(
     id: string,
     organizationId: string,
